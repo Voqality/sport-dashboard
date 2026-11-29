@@ -184,3 +184,26 @@ test('menu : changer une recette garde le même type et les mêmes portions', ()
   assert.equal(m2[added], m[plat]);
   assert.equal(Object.keys(m2).length, Object.keys(m).length);
 });
+
+import { assignRuns } from '../public/js/stats.js';
+
+test('rattachement : une séance du dimanche courue le samedi est cochée', () => {
+  const sessions = sessionsWithMoves({}).filter(x => x.date >= '2026-11-23' && x.date <= '2026-11-29');
+  const sat = run('sam', '2026-11-28', 5.1, 27);
+  const map = assignRuns(sessions, [run('mar', '2026-11-24', 6.3, 37.8), sat]);
+  assert.equal(map.get('run-2026-11-24').id, 'mar');
+  assert.equal(map.get('run-2026-11-29').id, 'sam'); // la séance obligatoire passe avant l'option du vendredi
+  assert.equal(map.get('run-2026-11-27'), undefined);
+});
+
+test('rattachement : jamais d’une semaine à l’autre, et une sortie ne compte qu’une fois', () => {
+  const sessions = sessionsWithMoves({}).filter(x => x.date >= '2026-11-23' && x.date <= '2026-12-06');
+  // Sortie le lundi 30 novembre : elle peut cocher la séance du mardi 1er décembre (veille, même semaine),
+  // mais pas celle du dimanche 29 (semaine précédente).
+  const map = assignRuns(sessions, [run('lun', '2026-11-30', 6, 30)]);
+  assert.equal(map.get('run-2026-12-01').id, 'lun');
+  assert.equal(map.get('run-2026-11-29'), undefined); // le 30 est dans la semaine suivante
+  const both = assignRuns(sessions, [run('dim', '2026-11-29', 5, 26)]);
+  assert.equal(both.get('run-2026-11-29').id, 'dim');
+  assert.equal([...both.values()].filter(a => a.id === 'dim').length, 1);
+});

@@ -100,7 +100,8 @@ export async function sync({ force = false } = {}) {
 
   const token = await accessToken();
   const known = await db.all('activities');
-  const newest = known.reduce((m, a) => Math.max(m, Date.parse(a.start_date_local)), 0);
+  // Les courses ajoutées à la main ne comptent pas : seule la dernière activité Strava sert de repère.
+  const newest = known.filter(a => !a.manual).reduce((m, a) => Math.max(m, Date.parse(a.start_date_local)), 0);
   // Depuis la dernière activité connue (−2 jours de marge), sinon les 120 derniers jours.
   const after = Math.floor((newest ? newest - 2 * 86_400_000 : Date.now() - 120 * 86_400_000) / 1000);
 

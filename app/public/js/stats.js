@@ -167,3 +167,35 @@ export function streak(checkedDays, todayKey) {
   while (set.has(day)) { n++; day = addDaysKey(day, -1); }
   return n;
 }
+
+/**
+ * Associe chaque séance de course prévue à une sortie réelle.
+ * 1) Une sortie le jour prévu.
+ * 2) Sinon, une sortie restée libre la veille ou le lendemain (même semaine), par exemple une séance
+ *    du dimanche courue le samedi. Les séances obligatoires passent avant les séances en option.
+ * Renvoie Map(idSéance → activité).
+ */
+export function assignRuns(sessions, activities) {
+  const runs = activities.filter(isRun);
+  const used = new Set();
+  const map = new Map();
+  const runSessions = sessions.filter(s => s.sport === 'run');
+  const longest = (list) => list.reduce((b, a) => (!b || a.distance > b.distance ? a : b), null);
+  for (const s of runSessions) {
+    const a = longest(runs.filter(r => activityDay(r) === s.date && !used.has(r.id)));
+    if (a) { map.set(s.id, a); used.add(a.id); }
+  }
+  const plannedDays = new Set(runSessions.map(s => s.date));
+  const ordered = [...runSessions].sort((x, y) => Number(Boolean(x.optional)) - Number(Boolean(y.optional)));
+  for (const s of ordered) {
+    if (map.has(s.id)) continue;
+    const monday = mondayOf(s.date);
+    for (const d of [addDaysKey(s.date, -1), addDaysKey(s.date, 1)]) {
+      if (mondayOf(d) !== monday) continue;
+      const free = runs.filter(r => activityDay(r) === d && !used.has(r.id) && !(plannedDays.has(d) && runSessions.some(o => o.date === d && !map.has(o.id) && o !== s)));
+      const a = longest(free);
+      if (a) { map.set(s.id, a); used.add(a.id); break; }
+    }
+  }
+  return map;
+}

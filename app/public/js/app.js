@@ -6,12 +6,12 @@ import {
   sessionsOfWeek, sessionsOn, sessionsWithMoves, nextSession, formatDay, dowShort, dayNum,
 } from './plan.js';
 import {
-  fmtPace, fmtDuration, fmtKm, fmtKg, paceOf, isRun, activityDay, matchRun, matchWorkout, isDone,
-  suggestLoad, nextSetLoad, liftRecords, newRecords, weeklyKm, runRecords, predictRace, streak,
+  fmtPace, fmtDuration, fmtKm, fmtKg, paceOf, isRun, activityDay, matchWorkout, assignRuns,
+  suggestLoad, nextSetLoad, liftRecords, newRecords, weeklyKm, runRecords, predictRace,
 } from './stats.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -21,8 +21,6 @@ const S = {
   activities: [],
   workouts: [],
   moves: {},
-  creatine: [],
-  whey: [],
   settings: {},
   strava: null,
   syncing: false,
@@ -38,10 +36,10 @@ const S = {
 };
 
 async function load() {
-  [S.activities, S.workouts, S.moves, S.creatine, S.whey, S.settings, S.strava, S.lastSync] = await Promise.all([
-    db.all('activities'), db.all('workouts'), db.get('moves'), db.get('creatine'), db.get('whey'), db.get('settings'), strava.status(), db.get('lastSync'),
+  [S.activities, S.workouts, S.moves, S.whey, S.settings, S.strava, S.lastSync] = await Promise.all([
+    db.all('activities'), db.all('workouts'), db.get('moves'), db.get('whey'), db.get('settings'), strava.status(), db.get('lastSync'),
   ]);
-  S.moves ??= {}; S.creatine ??= []; S.whey ??= []; S.settings ??= {};
+  S.moves ??= {}; S.whey ??= []; S.settings ??= {};
   [S.mealPlan, S.shopChecked, S.shopExtra] = await Promise.all([db.get('mealPlan'), db.get('shopChecked'), db.get('shopExtra')]);
   S.mealPlan ??= {}; S.shopChecked ??= []; S.shopExtra ??= [];
   [S.menuWeek, S.menuSeed, S.menuHistory] = await Promise.all([db.get('menuWeek'), db.get('menuSeed'), db.get('menuHistory')]);
@@ -75,6 +73,10 @@ function toast(msg, ms = 2600) {
 }
 
 const today = () => todayKey();
+
+/** Sortie réelle associée à une séance de course (jour prévu, sinon veille ou lendemain). */
+const runFor = (session) => (session.sport === 'run' ? S.runMap?.get(session.id) ?? null : null);
+const doneFor = (session) => Boolean(runFor(session) || matchWorkout(session, S.workouts));
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const stravaConnected = () => Boolean(S.strava);
 
@@ -118,7 +120,7 @@ function runDoneBlock(act) {
 }
 
 function sessionCard(session) {
-  const act = matchRun(session, S.activities);
+  const act = runFor(session);
   const wk = matchWorkout(session, S.workouts);
   const done = Boolean(act || wk);
   const kind = session.race ? 'race' : session.sport;
@@ -162,10 +164,10 @@ function sessionCard(session) {
 }
 
 function lane(mondayKey) {
-  const sessions = sessionsOfWeek(mondayKey, S.moves).filter(s => !s.optional || isDone(s, S.activities, S.workouts));
+  const sessions = sessionsOfWeek(mondayKey, S.moves).filter(s => !s.optional || doneFor(s));
   if (!sessions.length) return '';
   const t = today();
-  const done = sessions.filter(s => isDone(s, S.activities, S.workouts)).length;
+  const done = sessions.filter(s => doneFor(s)).length;
   const week = planWeek(mondayKey);
   return `
     <section aria-label="Ta semaine" style="display:flex;flex-direction:column;gap:8px">
@@ -173,7 +175,7 @@ function lane(mondayKey) {
       <div class="lane" style="grid-template-columns:repeat(${sessions.length},minmax(0,1fr))">
         ${sessions.map(s => {
           const k = s.race ? 'race' : s.sport;
-          const d = isDone(s, S.activities, S.workouts);
+          const d = doneFor(s);
           const isToday = s.date === t;
           return `<div class="seg"><span class="bar ${k} ${d ? 'done' : ''} ${isToday ? 'today' : ''}"></span><span class="d ${isToday ? 'today' : ''}">${dowShort(s.date)}</span></div>`;
         }).join('')}
@@ -217,12 +219,7 @@ function viewToday() {
     const pred = predictRace(S.activities, t);
     rows.push(`<a class="item" href="#/perfs"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${esc(RACE.name)} · ${jRace === 0 ? 'aujourd’hui' : `J-${jRace}`}</span><span class="tiny muted">Objectif ${fmtDuration(RACE.targetTimeS)}${pred ? ` · prédit ${fmtDuration(pred.time)}` : ''}</span></span>${I.next}</a>`);
   }
-  const creaToday = S.creatine.includes(t);
-  rows.push(`<button type="button" class="item" data-action="creatine" style="background:none;border:none;border-top:1px solid var(--line);width:100%;text-align:left;color:var(--fg);padding:8px 0">
-      <span class="dot ${creaToday ? 'ok' : 'other'}" style="border-radius:50%"></span>
-      <span class="grow"><span>Créatine · 5 g</span><span class="tiny muted">${creaToday ? `Prise · ${streak(S.creatine, t)} jour(s) de suite` : 'Touche pour cocher la prise du jour'}</span></span>
-      ${creaToday ? `<span class="check">${I.check}</span>` : '<span class="pill" style="border:1px solid var(--border-strong)">Prise</span>'}
-    </button>`);
+  rows.push(`<a class="item" href="#/ajout-course"><span class="dot run" style="border-radius:50%"></span><span class="grow"><span>Ajouter une course</span><span class="tiny muted">Une sortie qui n’est pas sur Strava</span></span>${I.next}</a>`);
 
   return `
     <div class="screen">
@@ -296,8 +293,8 @@ function viewPlan(weekArg) {
     if (!list.length) return `<div class="day ${d === t ? 'today' : ''}">${dn}<span class="vbar"></span><span class="grow muted small" style="flex:1">Repos</span></div>`;
     return list.map(s => {
       const k = s.race ? 'race' : s.sport;
-      const done = isDone(s, S.activities, S.workouts);
-      const act = matchRun(s, S.activities);
+      const done = doneFor(s);
+      const act = runFor(s);
       const sub = act ? `${fmtKm(act.distance)} km · ${fmtPace(paceOf(act))}/km · Strava` : s.sport === 'run' ? `Course · ~${String(s.estKm).replace('.', ',')} km` : `Muscu · ${s.minutes} min`;
       const href = s.sport === 'muscu' ? `#/seance/${s.id}` : `#/detail/${s.id}`;
       const right = done ? `<span class="check" aria-label="Fait">${I.check}</span>` : d === t ? '<span class="pill lift">Aujourd’hui</span>' : I.next;
@@ -318,7 +315,7 @@ function viewPlan(weekArg) {
         <a class="icon-btn square" href="#/plan/${Math.min(PLAN_WEEKS, week + 1)}" aria-label="Semaine suivante" ${week === PLAN_WEEKS ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>${I.next}</a>
       </div>
       <section aria-label="Séances de la semaine">${rows}</section>
-      <div class="row-between small muted"><span>Prévu : <b class="run-c">${String(km).replace('.', ',')} km</b> · <b class="lift-c">${nMuscu} muscu</b></span><span>Touche une séance pour la déplacer</span></div>
+      <div class="row-between small muted"><span>Prévu : <b class="run-c">${String(km).replace('.', ',')} km</b> · <b class="lift-c">${nMuscu} muscu</b></span><a href="#/ajout-course" class="run-c" style="text-decoration:none">+ Ajouter une course</a></div>
     </div>`;
 }
 
@@ -569,26 +566,11 @@ function viewCoach() {
 // ───────── Écran : Nutrition ─────────
 
 function viewNutrition() {
-  const t = today();
-  const crea = S.creatine.includes(t);
-  const whey = S.whey.includes(t);
-  const st = streak(S.creatine, t);
-  const last14 = Array.from({ length: 14 }, (_, i) => addDaysKey(t, i - 13));
+  const whey = S.whey.includes(today());
   const weight = Number(S.settings.weightKg) || 0;
   return `
     <div class="screen">
-      ${topBar('Compléments et protéines', 'Nutrition', '')}
-      <section class="card" style="gap:14px">
-        <div class="row-between" style="align-items:center">
-          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px">Créatine · 5 g</span><span class="small muted">Tous les jours, à l'heure que tu veux</span></div>
-          <button type="button" class="btn small ${crea ? '' : 'primary'}" data-action="creatine" aria-pressed="${crea}">${crea ? `${I.check} Prise` : 'Je l’ai prise'}</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <div class="row-between tiny muted"><span>14 derniers jours</span><span><b style="color:var(--fg)">${st}</b> jour(s) de suite</span></div>
-          <div style="display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px">${last14.map(d => `<span title="${d}" style="height:22px;border-radius:5px;background:${S.creatine.includes(d) ? 'var(--ok)' : 'var(--surface-2)'};${d === t ? 'box-shadow:0 0 0 1.5px var(--fg-2)' : ''}"></span>`).join('')}</div>
-        </div>
-        <span class="tiny muted">Effets en 3 à 4 semaines si tu en prends chaque jour. Possible +1 à 2 kg d'eau sur la balance au début.</span>
-      </section>
+      ${topBar('Repas et protéines', 'Nutrition', '')}
       <section class="list bordered">
         <div class="item">
           <span class="grow"><span style="font-weight:700">Whey · 30 g</span><span class="tiny muted">Après la muscu, si tu manques de protéines</span></span>
@@ -598,12 +580,11 @@ function viewNutrition() {
           <span class="grow"><span style="font-weight:700">Protéines du jour</span><span class="tiny muted">${weight ? `Vise environ ${Math.round(weight * 1.6)} à ${Math.round(weight * 2)} g (1,6 à 2 g par kg)` : 'Indique ton poids dans Profil pour calculer ta cible'}</span></span>
           ${weight ? `<b class="num" style="font-size:22px">${Math.round(weight * 1.8)} g</b>` : `<a class="link-btn" href="#/profil">Profil</a>`}
         </div>
-        <a class="item" href="#/recettes"><span class="grow"><span style="font-weight:700">Recettes de la semaine</span><span class="tiny muted">${portionsCount() ? `${portionsCount()} portion(s) choisie(s)` : 'Choisis tes repas, la liste de courses se fait toute seule'}</span></span>${I.next}</a>
+        <a class="item" href="#/recettes"><span class="grow"><span style="font-weight:700">Recettes de la semaine</span><span class="tiny muted">${portionsCount() ? `${portionsCount()} portion(s) choisie(s)` : 'Génère ton menu varié, la liste de courses suit'}</span></span>${I.next}</a>
         <a class="item" href="#/courses"><span class="grow"><span style="font-weight:700">Liste de courses</span><span class="tiny muted">${shopCount() ? `${shopCount()} article(s) · triés par rayon` : 'Vide pour l’instant'}</span></span>${I.next}</a>
       </section>
     </div>`;
 }
-
 
 // ───────── Recettes et liste de courses ─────────
 
@@ -794,8 +775,8 @@ function viewCourses() {
       <section style="display:flex;flex-direction:column;gap:10px">
         <h2 class="section-title">Ajouter un article</h2>
         <div class="chips">
-          <button type="button" class="chip" data-action="shop-quick" data-name="Créatine monohydrate" data-aisle="nutrition">+ Créatine</button>
           <button type="button" class="chip" data-action="shop-quick" data-name="Whey" data-aisle="nutrition">+ Whey</button>
+          <button type="button" class="chip" data-action="shop-quick" data-name="Pâtes" data-aisle="feculents">+ Pâtes</button>
           <button type="button" class="chip" data-action="shop-quick" data-name="Bananes" data-aisle="fruits-legumes">+ Bananes</button>
           <button type="button" class="chip" data-action="shop-quick" data-name="Œufs" data-aisle="cremerie">+ Œufs</button>
         </div>
@@ -811,6 +792,44 @@ function viewCourses() {
         <button type="button" class="btn small" data-action="shop-new-week">Nouveau menu</button>
       </div>`}
     </div>`;
+}
+
+
+// ───────── Écran : ajouter une course à la main ─────────
+
+function viewAjoutCourse() {
+  const t = today();
+  const manual = S.activities.filter(a => a.manual).sort((a, b) => String(b.start_date_local).localeCompare(String(a.start_date_local)));
+  return `
+    <div class="screen no-nav">
+      <header class="top" style="align-items:center;justify-content:flex-start;gap:4px"><a class="back" href="#/" aria-label="Retour">${I.back}</a><h1 class="title" style="font-size:32px">Ajouter une course</h1></header>
+      <p class="small muted" style="margin:0">Pour une sortie qui n'est pas sur Strava. Elle cochera la séance prévue ce jour-là, la veille ou le lendemain.</p>
+      <form id="run-form" style="display:flex;flex-direction:column;gap:14px">
+        <label class="field"><span class="small">Date</span><input type="date" id="run-date" value="${addDaysKey(t, -1)}" max="${t}" required></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <label class="field"><span class="small">Distance (km)</span><input id="run-km" inputmode="decimal" placeholder="5,2" required></label>
+          <label class="field"><span class="small">Durée (min:s)</span><input id="run-time" inputmode="numeric" placeholder="27:30" required></label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <label class="field"><span class="small">FC moyenne (facultatif)</span><input id="run-hr" inputmode="numeric" placeholder="155"></label>
+          <label class="field"><span class="small">Nom (facultatif)</span><input id="run-name" placeholder="Sortie du samedi"></label>
+        </div>
+        <span class="small muted" id="run-preview">Allure : –</span>
+        <button type="submit" class="btn run block">Enregistrer la course</button>
+      </form>
+      ${manual.length ? `<section class="list bordered"><h2 class="section-title">Courses ajoutées à la main</h2>${manual.map(a => `
+        <div class="item"><span class="grow"><span>${esc(a.name)}</span><span class="tiny muted">${esc(capital(formatDay(activityDay(a), { short: true })))} · ${fmtKm(a.distance)} km · ${fmtPace(paceOf(a))}/km</span></span>
+        <button type="button" class="chip" data-action="run-delete" data-id="${esc(a.id)}">Supprimer</button></div>`).join('')}</section>` : ''}
+    </div>`;
+}
+
+/** « 27:30 », « 27.30 », « 1:02:05 » ou « 27 » (minutes) → secondes. */
+function parseDurationInput(v) {
+  const parts = String(v).trim().replace(/[.,h]/g, ':').split(':').filter(Boolean).map(Number);
+  if (!parts.length || parts.some(n => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 1) return parts[0] * 60;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
 // ───────── Écran : Profil ─────────
@@ -913,6 +932,7 @@ function navHtml(active) {
 }
 
 async function render() {
+  S.runMap = assignRuns(sessionsWithMoves(S.moves), S.activities);
   const [route, arg] = location.hash.replace(/^#\/?/, '').split('/');
   let html;
   let nav = null;
@@ -934,6 +954,7 @@ async function render() {
     case 'recette': html = viewRecette(arg); break;
     case 'courses': html = viewCourses(); nav = 'nutrition'; break;
     case 'profil': html = viewProfil(); break;
+    case 'ajout-course': html = viewAjoutCourse(); break;
     default: html = viewNotFound();
   }
   appEl.innerHTML = html;
@@ -1016,8 +1037,6 @@ document.addEventListener('click', async (e) => {
   const se = S.seance;
 
   switch (a) {
-    case 'creatine': await toggleDay('creatine', 'creatine'); render(); break;
-    case 'whey': await toggleDay('whey', 'whey'); render(); break;
     case 'perf-tab': S.perfTab = el.dataset.tab; render(); break;
 
     case 'strava-connect': await strava.connect(); break;
@@ -1092,6 +1111,16 @@ document.addEventListener('click', async (e) => {
       try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); toast('Texte copié'); } } catch { /* annulé */ }
       break;
     }
+
+    case 'run-delete': {
+      await db.remove('activities', el.dataset.id);
+      S.activities = S.activities.filter(a => a.id !== el.dataset.id);
+      toast('Course supprimée');
+      render();
+      break;
+    }
+
+    case 'whey': await toggleDay('whey', 'whey'); render(); break;
 
     // Recettes et courses
 
@@ -1210,6 +1239,35 @@ document.addEventListener('change', async (e) => {
     const v = Number(el.value.replace(',', '.'));
     if (Number.isFinite(v) && v >= 0) draftFor(S.seance).kg = v;
   }
+});
+
+document.addEventListener('input', (e) => {
+  if (!['run-km', 'run-time'].includes(e.target.id)) return;
+  const km = Number(document.getElementById('run-km').value.replace(',', '.'));
+  const sec = parseDurationInput(document.getElementById('run-time').value);
+  document.getElementById('run-preview').textContent = km > 0 && sec > 0 ? `Allure : ${fmtPace(sec / km)}/km` : 'Allure : –';
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'run-form') return;
+  e.preventDefault();
+  const date = document.getElementById('run-date').value;
+  const km = Number(document.getElementById('run-km').value.replace(',', '.'));
+  const sec = parseDurationInput(document.getElementById('run-time').value);
+  const hr = Number(document.getElementById('run-hr').value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today()) { toast('Choisis une date passée'); return; }
+  if (!(km > 0 && km < 100)) { toast('Distance invalide'); return; }
+  if (!(sec > 60) || sec / km < 150 || sec / km > 900) { toast('Durée invalide (exemple : 27:30)'); return; }
+  const act = {
+    id: `manual-${Date.now()}`, manual: true, sport_type: 'Run', type: 'Run',
+    name: document.getElementById('run-name').value.trim().slice(0, 60) || 'Course ajoutée à la main',
+    start_date_local: `${date}T12:00:00Z`, distance: Math.round(km * 1000), moving_time: Math.round(sec), elapsed_time: Math.round(sec),
+    total_elevation_gain: 0, average_heartrate: hr >= 60 && hr <= 230 ? hr : undefined,
+  };
+  await db.put('activities', act);
+  S.activities = [act, ...S.activities].sort((a, b) => String(b.start_date_local).localeCompare(String(a.start_date_local)));
+  toast('Course enregistrée ✓');
+  location.hash = '#/';
 });
 
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
