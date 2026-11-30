@@ -51,7 +51,7 @@ export async function persistStorage() {
   } catch { /* non bloquant */ }
 }
 
-const KV_KEYS = ['moves', 'whey', 'settings', 'mealPlan', 'shopChecked', 'shopExtra', 'menuWeek', 'menuSeed', 'menuHistory'];
+const KV_KEYS = ['moves', 'whey', 'adventJokers', 'settings', 'mealPlan', 'shopChecked', 'shopExtra', 'menuWeek', 'menuSeed', 'menuHistory'];
 
 /** Sauvegarde complète (sans les jetons Strava). */
 export async function exportData() {

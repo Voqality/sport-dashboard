@@ -10,8 +10,9 @@ import {
   suggestLoad, nextSetLoad, liftRecords, newRecords, weeklyKm, runRecords, predictRace,
 } from './stats.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
+import { buildAdvent, caseStatus, kmOn, GRID_ORDER, ADVENT_JOKERS, ADVENT_YEAR } from './advent.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -40,6 +41,7 @@ async function load() {
     db.all('activities'), db.all('workouts'), db.get('moves'), db.get('whey'), db.get('settings'), strava.status(), db.get('lastSync'),
   ]);
   S.moves ??= {}; S.whey ??= []; S.settings ??= {};
+  S.adventJokers = (await db.get('adventJokers')) ?? [];
   [S.mealPlan, S.shopChecked, S.shopExtra] = await Promise.all([db.get('mealPlan'), db.get('shopChecked'), db.get('shopExtra')]);
   S.mealPlan ??= {}; S.shopChecked ??= []; S.shopExtra ??= [];
   [S.menuWeek, S.menuSeed, S.menuHistory] = await Promise.all([db.get('menuWeek'), db.get('menuSeed'), db.get('menuHistory')]);
@@ -211,6 +213,8 @@ function viewToday() {
 
   // La suite
   const rows = [];
+  const adv = adventRow(t);
+  if (adv) rows.push(adv);
   for (const s of todays.filter(s => s !== main)) rows.push(rowSession(s, 'Aujourd’hui'));
   const nxt = nextSession(t, S.moves);
   if (nxt) rows.push(rowSession(nxt, capital(daysBetween(t, nxt.date) === 1 ? 'demain' : formatDay(nxt.date, { short: true }))));
@@ -832,6 +836,117 @@ function parseDurationInput(v) {
   return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
+
+// ───────── Calendrier de l'Avent running ─────────
+
+const ADVENT_START = `${ADVENT_YEAR}-12-01`;
+const ADVENT_END = `${ADVENT_YEAR}-12-24`;
+const adventCases = () => buildAdvent(S.moves);
+const statusOf = (c) => caseStatus(c, { todayKey: today(), activities: S.activities, jokers: S.adventJokers, sessionDone: (id) => {
+  const s = sessionsWithMoves(S.moves).find(x => x.id === id);
+  return s ? doneFor(s) : false;
+} });
+const fmtKmVal = (km) => String(km).replace('.', ',');
+const giftIcon = svg('<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M2.5 9h19v-3h-19zM12 6v14.5M12 6c-1.5-3-5-3.5-5-1.2C7 6.5 10 6 12 6zM12 6c1.5-3 5-3.5 5-1.2C17 6.5 14 6 12 6z"/>', 18);
+const lockIcon = svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 14, 'stroke-width="2"');
+
+function adventRow(t) {
+  const end = `${ADVENT_YEAR}-12-31`;
+  if (t > end) return '';
+  if (t < ADVENT_START) {
+    const j = daysBetween(t, ADVENT_START);
+    if (j > 7) return '';
+    return `<a class="item" href="#/avent"><span class="gold-c" style="display:inline-flex">${giftIcon}</span><span class="grow"><span>Calendrier de l’Avent running</span><span class="tiny muted">${j === 1 ? 'La première case s’ouvre demain' : `Ouverture dans ${j} jours`}</span></span>${I.next}</a>`;
+  }
+  const cases = adventCases();
+  const done = cases.filter(c => ['done', 'joker'].includes(statusOf(c))).length;
+  if (t > ADVENT_END) return `<a class="item" href="#/avent"><span class="gold-c" style="display:inline-flex">${giftIcon}</span><span class="grow"><span>Calendrier de l’Avent</span><span class="tiny muted">${done} / 24 cases réussies</span></span>${I.next}</a>`;
+  const c = cases.find(x => x.date === t);
+  const st = statusOf(c);
+  return `<a class="item" href="#/avent/${c.day}"><span class="gold-c" style="display:inline-flex">${giftIcon}</span><span class="grow"><span>Case ${c.day} · ${esc(c.title)}</span><span class="tiny muted">${st === 'done' ? 'Case réussie ✓' : st === 'joker' ? 'Joker utilisé' : `${fmtKmVal(c.km)} km à ${esc(c.pace)}/km`}</span></span>${st === 'done' ? `<span class="check">${I.check}</span>` : `<span class="num gold-c" style="font-size:18px">${fmtKmVal(c.km)} km</span>`}</a>`;
+}
+
+function viewAvent() {
+  const t = today();
+  const cases = adventCases();
+  const byDay = new Map(cases.map(c => [c.day, c]));
+  const stats = cases.map(c => ({ c, st: statusOf(c) }));
+  const done = stats.filter(x => x.st === 'done');
+  const km = done.reduce((s, x) => s + Math.max(x.c.km, Math.min(kmOn(x.c.date, S.activities), x.c.km * 3)), 0);
+  const jokersLeft = ADVENT_JOKERS - S.adventJokers.length;
+  const boxes = GRID_ORDER.map(d => {
+    const c = byDay.get(d);
+    const st = stats.find(x => x.c.day === d).st;
+    const kind = c.kind === 'plan' ? 'plan' : c.kind === 'muscu' ? 'muscu' : '';
+    if (st === 'locked') {
+      return `<button type="button" class="box locked" data-action="advent-locked" data-day="${d}" aria-label="Case ${d}, s’ouvre le ${d} décembre"><span class="n">${d}</span><span class="corner">${lockIcon}</span></button>`;
+    }
+    const corner = st === 'done' ? `<span class="corner ok-c">${I.check}</span>` : st === 'joker' ? '<span class="corner coach-c" style="font-size:12px;font-weight:700">★</span>' : st === 'today' ? `<span class="corner gold-c">${giftIcon}</span>` : '';
+    const label = st === 'joker' ? 'Joker' : st === 'today' ? 'Aujourd’hui' : st === 'missed' ? 'Manquée' : '';
+    return `<a class="box ${st} ${kind}" href="#/avent/${d}" aria-label="Case ${d} : ${fmtKmVal(c.km)} kilomètres${label ? `, ${label}` : ''}">
+      <span class="n">${d}</span>${corner}
+      <span style="display:flex;flex-direction:column;gap:2px"><span class="km">${fmtKmVal(c.km)} km</span><span class="s">${label || esc(c.pace)}</span></span>
+    </a>`;
+  }).join('');
+
+  return `
+    <div class="screen">
+      <header class="top" style="align-items:flex-start">
+        <div class="stack"><span class="eyebrow gold-c">1ᵉʳ → 24 décembre</span><h1 class="title">Calendrier<br>de l’Avent</h1></div>
+        <a class="icon-btn" href="#/" aria-label="Retour à aujourd’hui">${I.close}</a>
+      </header>
+      <section class="stats3">
+        <div><span class="lbl">Cases</span><span class="val">${done.length}<span class="unit"> / 24</span></span></div>
+        <div><span class="lbl">Kilomètres</span><span class="val run-c">${fmtKmVal(Math.round(km * 10) / 10)}</span></div>
+        <div><span class="lbl">Jokers</span><span class="val coach-c">${jokersLeft}<span class="unit"> / ${ADVENT_JOKERS}</span></span></div>
+      </section>
+      ${t < ADVENT_START ? `<section class="notice" style="background:var(--gold-soft);border-color:#4a3a16"><span style="font-weight:700" class="gold-c">La première case s’ouvre le 1ᵉʳ décembre</span><span class="small" style="color:var(--fg-2)">Chaque jour, une distance et une allure. Les jours de ton plan, la case est ta séance ; les autres jours, une mini-sortie très facile. Elle se coche toute seule avec Strava.</span></section>` : ''}
+      <div class="advent-grid">${boxes}</div>
+      <div class="row-between tiny muted" style="flex-wrap:wrap;gap:8px">
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:var(--run)"></span>Séance du plan</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:var(--lift)"></span>Jour de muscu</span>
+        <span>Sans trait : mini-sortie facile</span>
+      </div>
+      <p class="tiny muted" style="margin:0">Une douleur, de la fièvre, une grosse fatigue ? Utilise un joker plutôt que de forcer : ta course du 9 janvier passe avant le calendrier.</p>
+    </div>`;
+}
+
+function viewAventCase(dayArg) {
+  const d = Number(dayArg);
+  const c = adventCases().find(x => x.day === d);
+  if (!c) return viewNotFound();
+  const st = statusOf(c);
+  if (st === 'locked') return viewAvent();
+  const ran = kmOn(c.date, S.activities);
+  const jokersLeft = ADVENT_JOKERS - S.adventJokers.length;
+  const kindLabel = { plan: 'Séance du plan', muscu: 'Avant ta muscu', recup: 'Récupération', mini: 'Mini-sortie' }[c.kind];
+  const status = st === 'done'
+    ? `<span class="pill ok" style="align-self:flex-start">${I.check} Case réussie${c.kind !== 'plan' ? ` · ${fmtKm(ran * 1000)} km courus` : ''}</span>`
+    : st === 'joker'
+      ? '<span class="pill" style="align-self:flex-start;background:var(--coach-soft);color:var(--coach)">★ Joker utilisé</span>'
+      : `<span class="small muted">${st === 'today' ? 'Lance ta montre ou Strava : la case se coche toute seule après ta sortie.' : 'Cette case n’a pas été validée.'}${ran > 0 && c.kind !== 'plan' ? ` Tu as couru ${fmtKm(ran * 1000)} km ce jour-là.` : ''}</span>`;
+  const sessionLink = c.sessionId ? `<a class="btn block ${c.kind === 'muscu' ? '' : 'run'}" href="${c.kind === 'muscu' ? `#/seance/${c.sessionId}` : `#/detail/${c.sessionId}`}">${c.kind === 'muscu' ? 'Ouvrir la séance de muscu' : 'Voir le détail de la séance'}</a>` : '';
+  const jokerBtn = ['today', 'missed'].includes(st) && jokersLeft > 0
+    ? `<button type="button" class="btn block" data-action="advent-joker" data-date="${c.date}" style="border-color:#3b3170;color:var(--coach)">Utiliser un joker (${jokersLeft} restant${jokersLeft > 1 ? 's' : ''})</button>` : '';
+  return `
+    <div class="screen no-nav">
+      <header class="top"><a class="back" href="#/avent" aria-label="Retour au calendrier">${I.back}</a></header>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span class="eyebrow gold-c">Case ${c.day} · ${esc(capital(formatDay(c.date)))}</span>
+        <h1 class="title" style="font-size:38px">${esc(c.title)}</h1>
+      </div>
+      <section class="record" style="background:radial-gradient(120% 90% at 100% 0%, #3a2c0a 0%, var(--surface) 60%);border-color:#4a3a16">
+        <span class="tag ${c.kind === 'plan' ? 'run' : c.kind === 'muscu' ? 'muscu' : 'rest'}">${esc(kindLabel)}</span>
+        <span class="big" style="color:var(--fg)">${fmtKmVal(c.km)}<span style="font-size:32px;color:var(--muted)"> km</span></span>
+        <span class="num gold-c" style="font-size:26px">à ${esc(c.pace)}<span class="muted" style="font-size:16px"> /km</span></span>
+        <span class="small" style="color:var(--fg-2);margin-top:6px">${esc(c.detail)}</span>
+      </section>
+      ${status}
+      ${sessionLink}
+      ${jokerBtn}
+    </div>`;
+}
+
 // ───────── Écran : Profil ─────────
 
 function viewProfil() {
@@ -955,6 +1070,7 @@ async function render() {
     case 'courses': html = viewCourses(); nav = 'nutrition'; break;
     case 'profil': html = viewProfil(); break;
     case 'ajout-course': html = viewAjoutCourse(); break;
+    case 'avent': html = arg ? viewAventCase(arg) : viewAvent(); nav = arg ? null : 'today'; break;
     default: html = viewNotFound();
   }
   appEl.innerHTML = html;
@@ -1121,6 +1237,20 @@ document.addEventListener('click', async (e) => {
     }
 
     case 'whey': await toggleDay('whey', 'whey'); render(); break;
+    case 'advent-locked': {
+      const j = daysBetween(today(), `${ADVENT_YEAR}-12-${String(el.dataset.day).padStart(2, '0')}`);
+      toast(j === 1 ? 'Cette case s’ouvre demain' : `Patience : cette case s’ouvre dans ${j} jours`);
+      break;
+    }
+    case 'advent-joker': {
+      if (S.adventJokers.length >= ADVENT_JOKERS || S.adventJokers.includes(el.dataset.date)) break;
+      if (!confirm('Utiliser un joker pour cette case ? Il ne te restera que ' + (ADVENT_JOKERS - S.adventJokers.length - 1) + ' joker(s).')) break;
+      S.adventJokers = [...S.adventJokers, el.dataset.date];
+      await db.set('adventJokers', S.adventJokers);
+      toast('Joker utilisé ★');
+      render();
+      break;
+    }
 
     // Recettes et courses
 

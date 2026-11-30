@@ -23,6 +23,8 @@
   --ok-soft: #0b2a1f;
   --warn: #fbbf24;
   --other: #9fb0c8;
+  --gold: #f5c451;
+  --gold-soft: #2a2108;
   --display: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif;
   --body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color-scheme: dark;
@@ -218,3 +220,26 @@ a { color: var(--run); }
   .screen { animation: in .18s ease-out; }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
+
+/* ───── Calendrier de l'Avent ───── */
+.advent-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.box {
+  position: relative; aspect-ratio: 1 / 1.05; border-radius: 16px; border: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-direction: column; justify-content: space-between; padding: 8px 9px; text-decoration: none; color: var(--fg); overflow: hidden;
+}
+.box .n { font-family: var(--display); font-weight: 800; font-size: 28px; line-height: 0.9; }
+.box .km { font-family: var(--display); font-weight: 700; font-size: 15px; line-height: 1; }
+.box .s { font-size: 10px; color: var(--muted); line-height: 1.1; }
+.box.locked { background: repeating-linear-gradient(135deg, #0c1018 0 8px, #0e131c 8px 16px); color: var(--faint); border-style: dashed; }
+.box.locked .n { color: #3a465e; }
+.box.today { border: 1.5px solid var(--gold); background: radial-gradient(120% 100% at 100% 0%, #3a2c0a 0%, var(--surface) 70%); box-shadow: 0 0 0 3px rgba(245, 196, 81, 0.12); }
+.box.today .n { color: var(--gold); }
+.box.done { background: var(--ok-soft); border-color: #14503a; }
+.box.done .n { color: var(--ok); }
+.box.joker { border-color: #3b3443; }
+.box.joker .n { color: var(--coach); }
+.box.missed .n, .box.missed .km { color: var(--faint); }
+.box .corner { position: absolute; top: 8px; right: 8px; }
+.box.plan::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--run); opacity: 0.7; }
+.box.muscu::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--lift); opacity: 0.7; }
+.gold-c { color: var(--gold); }

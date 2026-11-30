@@ -207,3 +207,43 @@ test('rattachement : jamais d’une semaine à l’autre, et une sortie ne compt
   assert.equal(both.get('run-2026-11-29').id, 'dim');
   assert.equal([...both.values()].filter(a => a.id === 'dim').length, 1);
 });
+
+import { buildAdvent, caseStatus, GRID_ORDER } from '../public/js/advent.js';
+
+test('Avent : 24 cases, séances du plan reprises, mini-sorties le reste du temps', () => {
+  const cases = buildAdvent({});
+  assert.equal(cases.length, 24);
+  assert.deepEqual([...GRID_ORDER].sort((a, b) => a - b), Array.from({ length: 24 }, (_, k) => k + 1));
+  const c = (d) => cases[d - 1];
+  assert.equal(c(1).kind, 'plan');            // fractionné 8 × 1 min
+  assert.equal(c(1).pace, '4:30–4:40');
+  assert.equal(c(2).kind, 'recup');           // lendemain du fractionné
+  assert.equal(c(2).km, 1.5);
+  assert.equal(c(3).kind, 'muscu');
+  assert.equal(c(4).kind, 'mini');            // jour de l'option : mini-sortie
+  assert.equal(c(20).kind, 'plan');           // 8 km en endurance
+  assert.equal(c(20).km, 8);
+  assert.equal(c(21).kind, 'mini');           // pas de récup après une sortie facile
+  assert.equal(c(24).kind, 'muscu');
+  // Volume ajouté hors séances du plan raisonnable : moins de 30 km sur les 24 jours.
+  const extra = cases.filter(x => x.kind !== 'plan').reduce((s, x) => s + x.km, 0);
+  assert.ok(extra < 30, `${extra} km`);
+});
+
+test('Avent : les séances déplacées sont suivies', () => {
+  const cases = buildAdvent({ 'run-2026-12-06': '2026-12-05' });
+  assert.equal(cases[4].kind, 'plan');
+  assert.equal(cases[5].kind, 'recup'); // le 6 suit désormais une séance avec allure course
+});
+
+test('Avent : état des cases', () => {
+  const [d1, d2] = buildAdvent({});
+  const acts = [run('a', '2026-12-02', 1.4, 9)];
+  const base = { todayKey: '2026-12-02', activities: acts, jokers: [] };
+  assert.equal(caseStatus(d2, base), 'done');                       // 1,4 km ≥ 90 % de 1,5 km
+  assert.equal(caseStatus(d1, base), 'missed');
+  assert.equal(caseStatus(d1, { ...base, sessionDone: () => true }), 'done');
+  assert.equal(caseStatus(d1, { ...base, jokers: ['2026-12-01'] }), 'joker');
+  assert.equal(caseStatus(d2, { ...base, activities: [] }), 'today');
+  assert.equal(caseStatus(d2, { ...base, todayKey: '2026-12-01' }), 'locked');
+});
