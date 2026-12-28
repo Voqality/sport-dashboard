@@ -16,7 +16,7 @@ export const AISLES = [
 
 export const TAGS = {
   'pre-run': 'Avant une course',
-  'post-muscu': 'Après la muscu',
+  'post-muscu': 'Après le renfo',
   recup: 'Récupération',
   'veille-course': 'Veille de course',
   batch: 'Se garde 3–4 jours',
@@ -36,7 +36,7 @@ export const RECIPES = [
   },
   {
     id: 'bowl-poulet', meal: 'plat', protein: 'poulet', title: 'Bowl riz, poulet et légumes', servings: 2, minutes: 25,
-    tags: ['post-muscu', 'batch'], when: 'Déjeuner ou dîner après la muscu',
+    tags: ['post-muscu', 'batch'], when: 'Déjeuner ou dîner après le renfo',
     macros: { kcal: 560, p: 45, g: 70, l: 9 },
     ingredients: [i('Riz basmati', 160, 'g', 'feculents'), i('Blanc de poulet', 300, 'g', 'boucherie'), i('Brocoli', 300, 'g', 'fruits-legumes'), i('Poivron', 1, 'pièce', 'fruits-legumes'), i('Sauce soja', 20, 'ml', 'conserves', true), i('Huile d’olive', 10, 'ml', 'conserves', true)],
     steps: ['Fais cuire le riz.', 'Coupe le poulet en dés et saisis-le 6 à 8 min à la poêle avec l’huile.', 'Ajoute brocoli et poivron, 5 min, puis la sauce soja.', 'Sers sur le riz.'],
@@ -92,7 +92,7 @@ export const RECIPES = [
   },
   {
     id: 'bolognaise', meal: 'plat', protein: 'boeuf', title: 'Pâtes complètes bolognaise express', servings: 2, minutes: 20,
-    tags: ['post-muscu', 'batch'], when: 'Dîner après la muscu',
+    tags: ['post-muscu', 'batch'], when: 'Dîner après le renfo',
     macros: { kcal: 640, p: 45, g: 80, l: 14 },
     ingredients: [i('Pâtes complètes', 200, 'g', 'feculents'), i('Bœuf haché 5 %', 250, 'g', 'boucherie'), i('Coulis de tomate', 400, 'g', 'conserves'), i('Courgette', 1, 'pièce', 'fruits-legumes'), i('Oignon', 1, 'pièce', 'fruits-legumes')],
     steps: ['Fais cuire les pâtes.', 'Fais dorer oignon et bœuf, ajoute la courgette en dés puis le coulis : 10 min.', 'Mélange avec les pâtes.'],
@@ -137,7 +137,7 @@ export const RECIPES = [
   },
   {
     id: 'dinde-quinoa', meal: 'plat', protein: 'dinde', title: 'Dinde, quinoa et légumes rôtis', servings: 2, minutes: 30,
-    tags: ['post-muscu'], when: 'Dîner après la muscu',
+    tags: ['post-muscu'], when: 'Dîner après le renfo',
     macros: { kcal: 540, p: 45, g: 60, l: 10 },
     ingredients: [i('Escalopes de dinde', 300, 'g', 'boucherie'), i('Quinoa', 160, 'g', 'feculents'), i('Courgette', 1, 'pièce', 'fruits-legumes'), i('Poivron', 1, 'pièce', 'fruits-legumes'), i('Huile d’olive', 10, 'ml', 'conserves', true)],
     steps: ['Fais rôtir courgette et poivron en dés au four, 20 min à 200 °C, avec l’huile.', 'Cuis le quinoa 12 min.', 'Saisis la dinde 3 min de chaque côté.'],
@@ -151,7 +151,7 @@ export const RECIPES = [
   },
   {
     id: 'steak-patate-douce', meal: 'plat', protein: 'boeuf', title: 'Steak haché, patates douces rôties et salade', servings: 2, minutes: 35,
-    tags: ['post-muscu'], when: 'Dîner après la muscu',
+    tags: ['post-muscu'], when: 'Dîner après le renfo',
     macros: { kcal: 600, p: 38, g: 65, l: 18 },
     ingredients: [i('Steaks hachés 5 %', 2, 'pièce', 'boucherie'), i('Patate douce', 500, 'g', 'fruits-legumes'), i('Salade', 1, 'pièce', 'fruits-legumes'), i('Tomate', 2, 'pièce', 'fruits-legumes'), i('Huile d’olive', 10, 'ml', 'conserves', true)],
     steps: ['Coupe les patates douces en frites, huile, four 25 min à 210 °C.', 'Cuis les steaks à la poêle.', 'Sers avec la salade et les tomates.'],
@@ -193,7 +193,7 @@ export const RECIPES = [
   },
   {
     id: 'porc-nouilles', meal: 'plat', protein: 'porc', title: 'Sauté de porc, nouilles et brocoli', servings: 2, minutes: 20,
-    tags: ['post-muscu', 'rapide'], when: 'Dîner rapide après la muscu',
+    tags: ['post-muscu', 'rapide'], when: 'Dîner rapide après le renfo',
     macros: { kcal: 580, p: 44, g: 65, l: 12 },
     ingredients: [i('Filet mignon de porc', 300, 'g', 'boucherie'), i('Nouilles chinoises', 160, 'g', 'feculents'), i('Brocoli', 300, 'g', 'fruits-legumes'), i('Sauce soja', 30, 'ml', 'conserves', true)],
     steps: ['Cuis les nouilles.', 'Saisis le porc en lamelles, ajoute le brocoli en petits bouquets, 5 min.', 'Ajoute nouilles et sauce soja, mélange 2 min.'],

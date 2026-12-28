@@ -72,33 +72,38 @@ export function nextSetLoad(lastSet) {
   return lastSet.kg;
 }
 
-/** Meilleur 1RM estimé par exercice, toutes séances confondues. */
-export function liftRecords(workouts) {
+/** Comparaison de deux séries : la charge d'abord (exercices lestés), puis les répétitions. */
+const better = (a, b) => (a.kg !== b.kg ? a.kg > b.kg : a.reps > b.reps);
+
+function bestByExercise(workouts) {
   const map = new Map();
   for (const w of workouts) {
     for (const s of w.sets) {
-      const e = setE1rm(s);
-      if (!e) continue;
-      const r = map.get(s.exerciseId);
-      if (!r || e > r.e1rm) map.set(s.exerciseId, { exerciseId: s.exerciseId, name: s.name, e1rm: e, kg: s.kg, reps: s.reps, date: w.date });
+      const cur = map.get(s.exerciseId);
+      const cand = { exerciseId: s.exerciseId, name: s.name, unit: s.unit, kg: s.kg || 0, reps: s.reps, date: w.date, feel: s.feel };
+      if (!cur || better(cand, cur)) map.set(s.exerciseId, cand);
     }
   }
-  return [...map.values()].sort((a, b) => b.e1rm - a.e1rm);
+  return map;
 }
 
-/** Records battus pendant une séance, comparés à toutes les séances précédentes. */
+/** Meilleure série par exercice (charge la plus lourde, ou le plus de répétitions sans charge). */
+export function liftRecords(workouts) {
+  return [...bestByExercise(workouts).values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+/** Records battus pendant une séance, comparés aux séances précédentes (seulement si l'exercice a un historique). */
 export function newRecords(workout, previousWorkouts) {
-  const before = new Map(liftRecords(previousWorkouts).map(r => [r.exerciseId, r.e1rm]));
-  const best = new Map();
-  for (const s of workout.sets) {
-    const e = setE1rm(s);
-    if (!e) continue;
-    const cur = best.get(s.exerciseId);
-    if (!cur || e > cur.e1rm) best.set(s.exerciseId, { exerciseId: s.exerciseId, name: s.name, e1rm: e, kg: s.kg, reps: s.reps, feel: s.feel });
-  }
-  return [...best.values()]
-    .filter(r => r.e1rm > (before.get(r.exerciseId) ?? 0) * 1.005 && before.has(r.exerciseId))
+  const before = bestByExercise(previousWorkouts);
+  return [...bestByExercise([workout]).values()]
+    .filter(r => before.has(r.exerciseId) && better(r, before.get(r.exerciseId)))
     .map(r => ({ ...r, previous: before.get(r.exerciseId) }));
+}
+
+/** Libellé d'une série : « 12 kg × 20 pas », « 10 reps », « 40 m ». */
+export function setLabel(s) {
+  const u = s.unit === 'reps' || !s.unit ? 'reps' : s.unit;
+  return s.kg > 0 ? `${fmtKg(s.kg)} kg × ${s.reps} ${u}` : `${s.reps} ${u}`;
 }
 
 // ───────── Course ─────────

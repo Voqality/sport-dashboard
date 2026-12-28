@@ -243,3 +243,13 @@ a { color: var(--run); }
 .box.plan::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--run); opacity: 0.7; }
 .box.muscu::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--lift); opacity: 0.7; }
 .gold-c { color: var(--gold); }
+
+/* ───── Foot (fixe) et HYROX ───── */
+.lane .bar.foot { background: #2a3344; } .lane .bar.foot.done { background: var(--other); }
+.lane .bar.hyrox { background: #3b3443; } .lane .bar.hyrox.done { background: var(--gold); }
+.day .vbar.foot { background: var(--other); }
+.day .vbar.hyrox { background: var(--gold); }
+.dot.foot { background: var(--other); }
+.dot.hyrox { background: var(--gold); }
+.tag.foot { color: var(--other); }
+.tag.hyrox { color: var(--gold); }

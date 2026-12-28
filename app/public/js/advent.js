@@ -44,7 +44,7 @@ export function buildAdvent(moves = {}) {
     if (planRun) {
       days.push({ ...base, kind: 'plan', km: planRun.estKm, pace: mainPace(planRun), detail: planRun.title, sessionId: planRun.id });
     } else if (muscu) {
-      days.push({ ...base, kind: 'muscu', km: 1.5, pace: EASY, detail: '1,5 km tranquille pour t’échauffer avant ta séance de muscu', sessionId: muscu.id });
+      days.push({ ...base, kind: 'muscu', km: 1.5, pace: EASY, detail: '1,5 km tranquille pour t’échauffer avant ta séance de renfo', sessionId: muscu.id });
     } else if (isHard(yesterday)) {
       days.push({ ...base, kind: 'recup', km: 1.5, pace: RECOVERY, detail: 'Récupération après la séance d’hier : très lent, en respirant par le nez' });
     } else {

@@ -1,13 +1,20 @@
-// Plan « Défi de la colline » : 8 km le samedi 9 janvier 2027, objectif 5:10/km (41:20).
-// 7 semaines, du lundi 23 novembre 2026 : 2 à 3 courses + 1 muscu par semaine.
+// Plans d'entraînement :
+// 1) « Défi de la colline » : 8 km le samedi 9 janvier 2027 (7 semaines, du 23 novembre 2026).
+// 2) Saison 2027 : 40 semaines du 25 janvier au 31 octobre 2027, objectif 10 km de Cholet (season2027.js).
+import { buildSeason, renfoExercises, SEASON_START, SEASON_WEEKS, SEASON_PHASES, seasonWeekInfo } from './season2027.js';
 
-export const RACE = {
-  name: 'Défi de la colline',
-  date: '2027-01-09',
-  distanceKm: 8,
-  targetPace: '5:10',
-  targetTimeS: 41 * 60 + 20,
-};
+/** Courses et objectifs. countdown : affichée en compte à rebours sur l'écran Aujourd'hui. */
+export const RACES = [
+  { id: 'defi', name: 'Défi de la colline', date: '2027-01-09', distanceKm: 8, targetTimeS: 41 * 60 + 20, countdown: true },
+  { id: 'nuaille', name: '8 km de Nuaillé', date: '2027-03-14', distanceKm: 8, targetTimeS: 42 * 60 },
+  { id: 'test5k', name: 'Test 5 km', date: '2027-06-08', distanceKm: 5, targetTimeS: 24 * 60 + 30 },
+  { id: 'hyrox', name: 'HYROX', date: '2027-06-19', kind: 'hyrox', countdown: true, note: 'Mode tranquille, 19-20 juin' },
+  { id: 'geants', name: 'Foulée des Géants', date: '2027-10-03', distanceKm: 10, targetTimeS: 52 * 60, note: 'Distance à confirmer' },
+  { id: 'cholet', name: '10 km de Cholet', date: '2027-10-31', distanceKm: 10, targetTimeS: 50 * 60, bonus: [48 * 60, 46 * 60 + 30], countdown: true },
+];
+export const raceById = (id) => RACES.find(r => r.id === id);
+/** Compatibilité : la course du premier plan. */
+export const RACE = RACES[0];
 
 export const PLAN_START = '2026-11-23';
 export const PLAN_WEEKS = 7;
@@ -19,6 +26,11 @@ export const PHASES = [
   { name: 'Affûtage', weeks: [7] },
 ];
 
+export const PLANS = [
+  { id: 'colline', name: 'Défi de la colline', start: PLAN_START, weeks: PLAN_WEEKS, phases: PHASES, raceId: 'defi' },
+  { id: 'saison', name: 'Saison 2027', start: SEASON_START, weeks: SEASON_WEEKS, phases: SEASON_PHASES, raceId: 'cholet' },
+];
+
 export const PACES = {
   ef: '6:00–6:30',
   course: '5:10',
@@ -26,28 +38,30 @@ export const PACES = {
   rapide: '4:30–4:40',
 };
 
-/** Séance de musculation « coureur » (≈ 45 min), pensée pour les côtes. */
-const MUSCU_BASE = [
-  { id: 'squat', name: 'Squat', sets: 3, reps: 8, unit: 'reps', rest: 120, loaded: true },
-  { id: 'fentes', name: 'Fentes marchées', sets: 3, reps: 10, unit: 'reps / jambe', rest: 90, loaded: true },
-  { id: 'hip-thrust', name: 'Hip thrust', sets: 3, reps: 10, unit: 'reps', rest: 90, loaded: true },
-  { id: 'mollets', name: 'Mollets debout', sets: 3, reps: 15, unit: 'reps', rest: 60, loaded: true },
-  { id: 'tractions', name: 'Tractions ou rowing', sets: 3, reps: 8, unit: 'reps', rest: 90, loaded: true },
-  { id: 'gainage', name: 'Gainage', sets: 3, reps: 40, unit: 's', rest: 45, loaded: false },
-];
+// ───────── VMA (recalée après chaque test) ─────────
 
+export const VMA_DEFAULT = 13;
+let currentVma = VMA_DEFAULT;
+let cache = null;
+export function setVma(v) {
+  const n = Number(v);
+  if (Number.isFinite(n) && n >= 8 && n <= 25 && n !== currentVma) { currentVma = n; cache = null; }
+}
+export const getVma = () => currentVma;
+
+/** Renfo maison (plus de salle) : burpees, fentes lestées, wall ball, farmer carry. */
 const muscu = (date, variant = 'normal') => ({
   id: `muscu-${date}`,
   date,
   sport: 'muscu',
-  title: variant === 'legere' ? 'Muscu légère' : variant === 'derniere' ? 'Dernière muscu avant la course' : 'Muscu · force coureur',
+  title: variant === 'legere' ? 'Renfo léger' : variant === 'derniere' ? 'Dernier renfo avant la course' : 'Renfo maison',
   detail: variant === 'legere'
-    ? '2 séries par exercice, charges confortables'
+    ? '2 tours, sans forcer'
     : variant === 'derniere'
-      ? 'Charges −10 %, garde 2 reps en réserve'
-      : 'Garde 1 à 2 reps en réserve sur chaque série',
-  minutes: variant === 'legere' ? 30 : 45,
-  exercises: MUSCU_BASE.map(e => ({ ...e, sets: variant === 'legere' ? 2 : e.sets })),
+      ? '2 tours, charges légères, garde de la réserve'
+      : '3 séries par exercice, garde 1 à 2 reps en réserve',
+  minutes: variant === 'normal' ? 35 : 25,
+  exercises: renfoExercises({ light: variant !== 'normal' }),
 });
 
 const run = (date, title, detail, estKm, steps, extra = {}) => ({
@@ -67,7 +81,7 @@ const optional = (date) => run(date, 'Footing facile (option)', '30 min tranquil
 const warm = { kind: 'warm', label: 'Échauffement 15 min', min: 15, pace: PACES.ef };
 const cool = (min = 10) => ({ kind: 'cool', label: `Retour au calme ${min} min`, min, pace: PACES.ef });
 
-export const SESSIONS = [
+const COLLINE_SESSIONS = [
   // Semaine 1 · Reprise
   run('2026-11-24', 'Footing + accélérations', '35 min EF puis 6 accélérations de 15 s', 6,
     [{ kind: 'easy', label: '35 min EF', min: 35, pace: PACES.ef }, { kind: 'work', label: '6 × 15 s vite', min: 3, pace: PACES.rapide }]),
@@ -117,7 +131,7 @@ export const SESSIONS = [
   // Semaine 7 · Affûtage
   run('2027-01-05', '3 × 1 km à allure course', '3 × 1 km à 5:10 puis 4 accélérations', 6.5,
     [warm, { kind: 'work', label: '3 × 1 km à 5:10', min: 16, pace: PACES.course, reps: 3, recovery: '2 min' }, { kind: 'work', label: '4 accélérations', min: 2, pace: PACES.rapide }, cool(5)]),
-  run('2027-01-07', 'Footing d’activation', '20 min facile + 4 accélérations, pas de muscu jambes', 4,
+  run('2027-01-07', 'Footing d’activation', '20 min facile + 4 accélérations, pas de renfo jambes', 4,
     [{ kind: 'easy', label: '20 min EF', min: 20, pace: PACES.ef }, { kind: 'work', label: '4 accélérations', min: 2, pace: PACES.rapide }]),
   run('2027-01-09', 'Défi de la colline · 8 km', 'Objectif 41:20 (5:10/km). 1ᵉʳ km à 5:15–5:20, côtes à l’effort, accélère sur les 2 derniers km.', 8,
     [{ kind: 'warm', label: 'Échauffement 10 min', min: 10, pace: PACES.ef }, { kind: 'race', label: '8 km à 5:10', min: 41, pace: PACES.course }], { race: true }),
@@ -154,7 +168,30 @@ export function mondayOf(key) {
   return addDaysKey(key, -dow);
 }
 
-/** Numéro de semaine du plan (1 à 7), 0 avant le début, 8 après la course. */
+/** Toutes les séances (les deux plans), avec les allures de la saison calculées pour la VMA actuelle. */
+export function allSessions() {
+  if (!cache || cache.vma !== currentVma) cache = { vma: currentVma, list: [...COLLINE_SESSIONS, ...buildSeason(currentVma)] };
+  return cache.list;
+}
+/** Toutes les séances avec la VMA par défaut (pour les tests et le code qui lit la liste directement). */
+export const SESSIONS = allSessions();
+
+const planEnd = (p) => addDaysKey(p.start, p.weeks * 7 - 1);
+
+/** Plan en cours à une date, avec numéro de semaine, phase et semaine allégée ; null hors plan. */
+export function planInfo(key) {
+  const plan = PLANS.find(p => key >= p.start && key <= planEnd(p));
+  if (!plan) return null;
+  const week = Math.floor(daysBetween(plan.start, key) / 7) + 1;
+  const phase = plan.phases.find(ph => ph.weeks.includes(week))?.name ?? '';
+  const extra = plan.id === 'saison' ? seasonWeekInfo(week) : { deload: false, summer: false };
+  return { plan, week, phase, ...extra };
+}
+
+/** Prochain plan qui commence après cette date (pour l'écran de transition). */
+export const nextPlan = (key) => PLANS.find(p => p.start > key) ?? null;
+
+/** Numéro de semaine du premier plan (compatibilité) : 0 avant, 8 après. */
 export function planWeek(key) {
   const diff = daysBetween(PLAN_START, key);
   if (diff < 0) return 0;
@@ -165,9 +202,17 @@ export function phaseOf(week) {
   return PHASES.find(p => p.weeks.includes(week))?.name ?? '';
 }
 
-/** Séances du plan, avec les déplacements choisis par l'utilisateur (moves : { id → nouvelle date }). */
+/** Prochaine course à venir (avec un chrono objectif si withTarget). */
+export function nextRace(key, { withTarget = false } = {}) {
+  return RACES.find(r => r.date >= key && (!withTarget || r.targetTimeS)) ?? null;
+}
+
+/** Courses en compte à rebours, à venir. */
+export const countdownRaces = (key) => RACES.filter(r => r.countdown && r.date >= key);
+
+/** Séances, avec les déplacements choisis par l'utilisateur (moves : { id → nouvelle date }). */
 export function sessionsWithMoves(moves = {}) {
-  return SESSIONS.map(s => (moves[s.id] ? { ...s, date: moves[s.id], movedFrom: s.date } : s))
+  return allSessions().map(s => (moves[s.id] && !s.fixed ? { ...s, date: moves[s.id], movedFrom: s.date } : s))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -181,7 +226,7 @@ export function sessionsOn(key, moves) {
 }
 
 export function nextSession(key, moves) {
-  return sessionsWithMoves(moves).find(s => s.date > key && !s.optional);
+  return sessionsWithMoves(moves).find(s => s.date > key && !s.optional && !s.fixed);
 }
 
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];

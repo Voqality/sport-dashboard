@@ -4,17 +4,20 @@ import {
   RACE, SESSIONS, PLAN_START, planWeek, mondayOf, sessionsOfWeek, sessionsWithMoves, nextSession, addDaysKey, daysBetween, formatDay,
 } from '../public/js/plan.js';
 import {
-  fmtPace, fmtDuration, e1rm, suggestLoad, nextSetLoad, liftRecords, newRecords, weeklyKm, runRecords, predictRace, matchRun, streak,
+  fmtPace, fmtDuration, e1rm, suggestLoad, nextSetLoad, liftRecords, newRecords, setLabel, weeklyKm, runRecords, predictRace, matchRun, streak,
 } from '../public/js/stats.js';
 import worker from '../worker/index.js';
+import { RACES, planInfo, countdownRaces, setVma, allSessions } from '../public/js/plan.js';
+import { seasonPaces, renfoExercises } from '../public/js/season2027.js';
 
 const run = (id, day, km, min, type = 'Run') => ({ id, name: `Course ${id}`, sport_type: type, start_date_local: `${day}T08:00:00Z`, distance: km * 1000, moving_time: min * 60 });
 
 test('plan : 7 semaines, du lundi 23 novembre au samedi 9 janvier', () => {
   assert.equal(PLAN_START, '2026-11-23');
   assert.equal(mondayOf(PLAN_START), PLAN_START);
-  assert.equal(SESSIONS[SESSIONS.length - 1].date, RACE.date);
-  assert.ok(SESSIONS[SESSIONS.length - 1].race);
+  const colline = SESSIONS.filter(x => x.date <= RACE.date);
+  assert.equal(colline[colline.length - 1].date, RACE.date);
+  assert.ok(colline[colline.length - 1].race);
   assert.equal(planWeek('2026-11-19'), 0);
   assert.equal(planWeek('2026-11-23'), 1);
   assert.equal(planWeek('2027-01-09'), 7);
@@ -23,7 +26,7 @@ test('plan : 7 semaines, du lundi 23 novembre au samedi 9 janvier', () => {
   assert.equal(formatDay('2026-11-23', { short: true }), 'Lun 23 nov.');
 });
 
-test('plan : chaque semaine a 1 muscu (sauf l’affûtage) et 2 courses obligatoires au moins', () => {
+test('plan : chaque semaine a 1 renfo (sauf l’affûtage) et 2 courses obligatoires au moins', () => {
   for (let w = 1; w <= 7; w++) {
     const monday = addDaysKey(PLAN_START, (w - 1) * 7);
     const s = sessionsOfWeek(monday, {});
@@ -50,7 +53,7 @@ test('formats', () => {
   assert.equal(fmtDuration(3725), '1:02:05');
 });
 
-test('muscu : 1RM, charge proposée, ajustement entre séries', () => {
+test('renfo : 1RM, charge proposée, ajustement entre séries', () => {
   assert.ok(Math.abs(e1rm(100, 5, 8) - 122.4) < 1);
   const workouts = [{ id: 'a', date: '2026-11-26', endedAt: 1, sets: [
     { exerciseId: 'squat', name: 'Squat', kg: 60, reps: 8, feel: 'facile' },
@@ -65,10 +68,16 @@ test('muscu : 1RM, charge proposée, ajustement entre séries', () => {
   assert.equal(nextSetLoad({ kg: 60, feel: 'correct' }), 60);
 });
 
-test('muscu : records et nouveaux records', () => {
+test('renfo : records et nouveaux records', () => {
   const w1 = { id: '1', date: '2026-11-26', endedAt: 1, sets: [{ exerciseId: 'squat', name: 'Squat', kg: 60, reps: 8, feel: 'correct' }] };
   const w2 = { id: '2', date: '2026-12-03', endedAt: 2, sets: [{ exerciseId: 'squat', name: 'Squat', kg: 65, reps: 8, feel: 'correct' }, { exerciseId: 'mollets', name: 'Mollets', kg: 40, reps: 12, feel: 'facile' }] };
-  assert.equal(liftRecords([w1, w2])[0].kg, 65);
+  assert.equal(liftRecords([w1, w2]).find(r => r.exerciseId === 'squat').kg, 65);
+  // Sans charge : le record, c'est le plus de répétitions
+  const b1 = { id: 'b1', date: '2027-01-28', endedAt: 1, sets: [{ exerciseId: 'burpees-sauts', name: 'Burpees', unit: 'reps', kg: 0, reps: 10 }] };
+  const b2 = { id: 'b2', date: '2027-02-04', endedAt: 2, sets: [{ exerciseId: 'burpees-sauts', name: 'Burpees', unit: 'reps', kg: 0, reps: 12 }] };
+  assert.equal(newRecords(b2, [b1])[0].reps, 12);
+  assert.equal(setLabel({ kg: 10, reps: 20, unit: 'pas' }), '10 kg × 20 pas');
+  assert.equal(setLabel({ kg: 0, reps: 40, unit: 'm' }), '40 m');
   const recs = newRecords(w2, [w1]);
   assert.equal(recs.length, 1); // les mollets n'avaient pas d'historique : pas un « record battu »
   assert.equal(recs[0].exerciseId, 'squat');
@@ -246,4 +255,91 @@ test('Avent : état des cases', () => {
   assert.equal(caseStatus(d1, { ...base, jokers: ['2026-12-01'] }), 'joker');
   assert.equal(caseStatus(d2, { ...base, activities: [] }), 'today');
   assert.equal(caseStatus(d2, { ...base, todayKey: '2026-12-01' }), 'locked');
+});
+
+// ───────── Saison 2027 ─────────
+
+const season = () => allSessions().filter(s => s.date >= '2027-01-25');
+const weekOf = (w) => season().filter(s => planInfo(s.date)?.week === w && planInfo(s.date).plan.id === 'saison');
+
+test('saison : 40 semaines du lundi 25 janvier au dimanche 31 octobre, 4 phases', () => {
+  assert.equal(planInfo('2027-01-25').week, 1);
+  assert.equal(planInfo('2027-01-25').phase, 'Base');
+  assert.equal(planInfo('2027-04-05').phase, 'Développement'); // S11
+  assert.equal(planInfo('2027-06-28').phase, 'Spécifique été'); // S23
+  assert.equal(planInfo('2027-09-27').phase, 'Compétition'); // S36
+  assert.equal(planInfo('2027-10-31').week, 40);
+  assert.equal(planInfo('2027-11-01'), null);
+  assert.equal(planInfo('2027-01-15'), null); // entre les deux plans
+  assert.ok(planInfo('2027-02-15').deload && planInfo('2027-03-15').deload); // S4, S8
+  const last = season()[season().length - 1];
+  assert.equal(last.date, '2027-10-31');
+  assert.equal(last.title, '10 km de Cholet');
+  assert.equal(new Set(allSessions().map(s => s.id)).size, allSessions().length);
+});
+
+test('saison : semaine type (lun repos, mar qualité, mer longue, jeu renfo, ven foot, sam option, dim match)', () => {
+  const w = weekOf(6); // 1er au 7 mars
+  const dow = (s) => new Date(s.date + 'T12:00:00Z').getUTCDay();
+  assert.equal(w.filter(s => dow(s) === 1).length, 0);
+  assert.equal(w.find(s => dow(s) === 2).sport, 'run');
+  assert.match(w.find(s => dow(s) === 3).title, /Sortie longue/);
+  assert.equal(w.find(s => dow(s) === 4).sport, 'muscu');
+  assert.equal(w.find(s => dow(s) === 5).title, 'Entraînement de foot');
+  assert.ok(w.find(s => dow(s) === 6).optional);
+  assert.equal(w.find(s => dow(s) === 0).title, 'Match de foot');
+  assert.ok(w.filter(s => s.sport === 'foot').every(s => s.fixed));
+});
+
+test('saison : l’été, 4 sorties, sortie longue le dimanche, pas de foot', () => {
+  for (const n of [23, 26, 30]) {
+    const w = weekOf(n);
+    assert.equal(w.filter(s => s.sport === 'run' && !s.optional).length, 4, `S${n}`);
+    assert.equal(w.filter(s => s.sport === 'foot').length, 0);
+    const sun = w.find(s => new Date(s.date + 'T12:00:00Z').getUTCDay() === 0);
+    assert.match(sun.title, /Sortie longue/);
+  }
+  assert.equal(weekOf(35).filter(s => s.sport === 'foot').length, 2); // le foot reprend en septembre
+});
+
+test('saison : courses et semaine HYROX', () => {
+  const byDate = (d) => season().filter(s => s.date === d);
+  assert.equal(byDate('2027-03-14')[0].title, '8 km de Nuaillé');
+  assert.ok(byDate('2027-06-08')[0].race);
+  assert.equal(byDate('2027-06-19')[0].sport, 'hyrox');
+  const hyroxWeek = weekOf(21);
+  assert.equal(hyroxWeek.find(s => s.date === '2027-06-15').title, 'Endurance facile 35 min');
+  assert.equal(hyroxWeek.filter(s => /Sortie longue/.test(s.title)).length, 0);
+  assert.ok(byDate('2027-10-03')[0].race);
+  const cholet = RACES.find(r => r.id === 'cholet');
+  assert.equal(cholet.targetTimeS, 3000);
+  assert.deepEqual(cholet.bonus, [2880, 2790]);
+  assert.deepEqual(countdownRaces('2027-02-01').map(r => r.id), ['hyrox', 'cholet']);
+  assert.deepEqual(countdownRaces('2026-12-28').map(r => r.id), ['defi', 'hyrox', 'cholet']);
+});
+
+test('saison : renfo maison, puis spécial HYROX à partir d’avril, plus de salle', () => {
+  const jan = season().find(s => s.date === '2027-01-28');
+  assert.deepEqual(jan.exercises.map(e => `${e.sets}×${e.reps} ${e.unit}`), ['3×10 reps', '3×20 pas', '3×15 reps', '3×40 m']);
+  assert.equal(jan.title, 'Renfo maison');
+  assert.equal(season().find(s => s.date === '2027-04-01').title, 'Renfo spécial HYROX');
+  const banned = /squat|soulevé|hip-thrust|tractions/i;
+  assert.ok(allSessions().filter(s => s.sport === 'muscu').every(s => s.exercises.every(e => !banned.test(e.id + e.name))));
+  assert.equal(renfoExercises({ light: true })[0].sets, 2);
+});
+
+test('saison : allures calées sur la VMA et recalées après un test', () => {
+  const p = seasonPaces(13);
+  assert.equal(p.ef, '6:41–7:20');
+  assert.equal(p.seuil, '5:30');
+  assert.equal(p.a10, '5:00');
+  const pace = () => allSessions().find(s => s.id === 'run-2027-02-23').steps.find(x => x.kind === 'work').pace;
+  setVma(13);
+  assert.equal(pace(), '5:30');
+  setVma(14);
+  assert.equal(pace(), '5:06');
+  setVma(13);
+  // Chaque semaine a une séance de course le mardi (sauf rien), et les semaines allégées font moins de km
+  const km = (n) => weekOf(n).filter(s => s.sport === 'run' && !s.optional).reduce((a, s) => a + s.estKm, 0);
+  assert.ok(km(4) < km(3) && km(8) < km(7) && km(16) < km(15) && km(28) < km(27));
 });

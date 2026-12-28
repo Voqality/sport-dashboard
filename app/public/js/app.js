@@ -2,17 +2,19 @@
 import { db, persistStorage, exportData, importData } from './db.js';
 import * as strava from './strava.js';
 import {
-  RACE, PLAN_START, PLAN_WEEKS, PHASES, todayKey, addDaysKey, daysBetween, mondayOf, planWeek, phaseOf,
-  sessionsOfWeek, sessionsOn, sessionsWithMoves, nextSession, formatDay, dowShort, dayNum,
+  PLAN_START, PLANS, todayKey, addDaysKey, daysBetween, mondayOf, planInfo, nextPlan, nextRace, countdownRaces, raceById,
+  sessionsOfWeek, sessionsOn, sessionsWithMoves, nextSession, formatDay, dowShort, dayNum, setVma, getVma, VMA_DEFAULT,
 } from './plan.js';
+import { RACES } from './plan.js';
+import { seasonPaces } from './season2027.js';
 import {
   fmtPace, fmtDuration, fmtKm, fmtKg, paceOf, isRun, activityDay, matchWorkout, assignRuns,
-  suggestLoad, nextSetLoad, liftRecords, newRecords, weeklyKm, runRecords, predictRace,
+  suggestLoad, nextSetLoad, liftRecords, newRecords, setLabel, weeklyKm, runRecords, predictRace,
 } from './stats.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 import { buildAdvent, caseStatus, kmOn, GRID_ORDER, ADVENT_JOKERS, ADVENT_YEAR } from './advent.js';
 
-const VERSION = '1.4.0';
+const VERSION = '2.0.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -26,7 +28,7 @@ const S = {
   strava: null,
   syncing: false,
   perfTab: 'course',
-  seance: null, // séance muscu en cours d'affichage
+  seance: null, // séance de renfo en cours d'affichage
   mealPlan: {}, // { recetteId: portions }
   shopChecked: [],
   shopExtra: [],
@@ -42,6 +44,7 @@ async function load() {
   ]);
   S.moves ??= {}; S.whey ??= []; S.settings ??= {};
   S.adventJokers = (await db.get('adventJokers')) ?? [];
+  setVma(S.settings.vma ?? VMA_DEFAULT);
   [S.mealPlan, S.shopChecked, S.shopExtra] = await Promise.all([db.get('mealPlan'), db.get('shopChecked'), db.get('shopExtra')]);
   S.mealPlan ??= {}; S.shopChecked ??= []; S.shopExtra ??= [];
   [S.menuWeek, S.menuSeed, S.menuHistory] = await Promise.all([db.get('menuWeek'), db.get('menuSeed'), db.get('menuHistory')]);
@@ -75,10 +78,19 @@ function toast(msg, ms = 2600) {
 }
 
 const today = () => todayKey();
+const seasonEf = () => seasonPaces(getVma()).ef;
+function RACES_LIST() {
+  return RACES.filter(r => r.date >= today()).map(r => `<div class="item"><span class="grow"><span>${esc(r.name)}${r.distanceKm ? ` · ${r.distanceKm} km` : ''}</span><span class="tiny muted">${esc(capital(formatDay(r.date)))}${r.note ? ` · ${esc(r.note)}` : ''}</span></span><b class="num" style="font-size:20px">${r.targetTimeS ? `&lt; ${fmtDuration(r.targetTimeS)}` : ''}</b></div>`).join('');
+}
 
 /** Sortie réelle associée à une séance de course (jour prévu, sinon veille ou lendemain). */
 const runFor = (session) => (session.sport === 'run' ? S.runMap?.get(session.id) ?? null : null);
-const doneFor = (session) => Boolean(runFor(session) || matchWorkout(session, S.workouts));
+const activityOn = (date, pred) => S.activities.some(a => activityDay(a) === date && pred(a));
+const doneFor = (session) => {
+  if (session.sport === 'foot') return activityOn(session.date, a => ['Soccer', 'Football'].includes(a.sport_type ?? a.type));
+  if (session.sport === 'hyrox') return activityOn(session.date, () => true);
+  return Boolean(runFor(session) || matchWorkout(session, S.workouts));
+};
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const stravaConnected = () => Boolean(S.strava);
 
@@ -121,34 +133,42 @@ function runDoneBlock(act) {
     <span class="tiny muted" style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:#fc5200;border-radius:50%"></span>Synchronisé depuis Strava · ${esc(act.name ?? '')}</span>`;
 }
 
+const unitSuffix = (u) => (u === 's' ? ' s' : u === 'm' ? ' m' : u === 'pas' ? ' pas' : '');
+const sportTag = (s) => (s.race ? 'race' : s.sport === 'muscu' ? 'muscu' : s.sport);
+
 function sessionCard(session) {
   const act = runFor(session);
   const wk = matchWorkout(session, S.workouts);
-  const done = Boolean(act || wk);
-  const kind = session.race ? 'race' : session.sport;
-  const tagTxt = session.race ? 'Jour de course' : session.sport === 'run' ? (session.optional ? 'Course · en option' : 'Course') : 'Muscu';
+  const done = doneFor(session);
+  const kind = sportTag(session);
+  const tagTxt = session.race ? (session.sport === 'hyrox' ? 'HYROX' : session.test ? 'Test' : 'Jour de course')
+    : session.test === 'vma' ? 'Test VMA'
+      : session.sport === 'run' ? (session.optional ? 'Course · en option' : 'Course')
+        : session.sport === 'foot' ? 'Foot · fixe' : 'Renfo';
   let body = '';
 
   if (session.sport === 'run') {
     body += stepsBar(session);
-    body += done ? runDoneBlock(act) : stepsList(session);
-    if (!done) {
+    body += act ? runDoneBlock(act) : stepsList(session);
+    if (session.test === 'vma' && done) body += `<a class="btn small" href="#/profil">Entrer ma nouvelle VMA</a>`;
+    if (!act) {
       body += stravaConnected()
         ? `<span class="tiny muted">Lance ta montre ou Strava : la séance se cochera toute seule après ta sortie.</span>`
         : `<a class="btn small" href="#/profil">Connecter Strava pour cocher tes sorties</a>`;
     }
+  } else if (session.sport === 'foot') {
+    body += `<span class="small muted">${done ? 'Enregistré sur Strava.' : 'Séance fixe : elle compte dans ta semaine. Elle se coche si Strava reçoit une activité « Football » ce jour-là.'}</span>`;
+  } else if (session.sport === 'hyrox') {
+    body += `<span class="small muted">${done ? 'Bravo, HYROX terminé !' : 'Elle se coche dès qu’une activité est enregistrée ce jour-là.'}</span>`;
+  } else if (wk) {
+    body += `<div class="row-between"><span class="muted small">${wk.sets.length} séries · ${fmtDuration((wk.endedAt - wk.startedAt) / 1000)}</span><a class="link-btn" href="#/fin/${esc(wk.id)}">Voir le bilan</a></div>`;
   } else {
-    if (done) {
-      const sets = wk.sets.length;
-      body += `<div class="row-between"><span class="muted small">${sets} séries · ${fmtDuration((wk.endedAt - wk.startedAt) / 1000)}</span><a class="link-btn" href="#/fin/${esc(wk.id)}">Voir le bilan</a></div>`;
-    } else {
-      body += `<div class="list">${session.exercises.map(ex => {
-        const sug = ex.loaded ? suggestLoad(ex.id, S.workouts) : null;
-        return `<div class="item"><span>${esc(ex.name)}</span><span style="display:flex;align-items:baseline;gap:10px"><span class="muted small">${ex.sets} × ${ex.reps}${ex.unit === 's' ? ' s' : ''}</span>${sug ? `<b class="num" style="font-size:20px;min-width:58px;text-align:right">${fmtKg(sug.kg)} kg</b>` : ''}</span></div>`;
-      }).join('')}</div>`;
-      const inProgress = S.workouts.find(w => w.plannedId === session.id && !w.endedAt);
-      body += `<a class="btn primary block" href="#/seance/${esc(session.id)}">${I.play} ${inProgress ? 'Reprendre la séance' : 'Démarrer la séance'}</a>`;
-    }
+    body += `<div class="list">${session.exercises.map(ex => {
+      const sug = ex.loaded ? suggestLoad(ex.id, S.workouts) : null;
+      return `<div class="item"><span>${esc(ex.name)}</span><span style="display:flex;align-items:baseline;gap:10px"><span class="muted small">${ex.sets} × ${ex.reps}${unitSuffix(ex.unit)}</span>${sug ? `<b class="num" style="font-size:20px;min-width:58px;text-align:right">${fmtKg(sug.kg)} kg</b>` : ''}</span></div>`;
+    }).join('')}</div>`;
+    const inProgress = S.workouts.find(w => w.plannedId === session.id && !w.endedAt);
+    body += `<a class="btn primary block" href="#/seance/${esc(session.id)}">${I.play} ${inProgress ? 'Reprendre la séance' : 'Démarrer la séance'}</a>`;
   }
 
   return `
@@ -165,21 +185,24 @@ function sessionCard(session) {
     </section>`;
 }
 
+function weekLabel(info) {
+  return `Semaine ${info.week} sur ${info.plan.weeks} · <b style="color:var(--fg)">${esc(info.phase)}</b>${info.deload ? ' · <span class="ok-c">allégée</span>' : ''}`;
+}
+
 function lane(mondayKey) {
+  const info = planInfo(mondayKey);
   const sessions = sessionsOfWeek(mondayKey, S.moves).filter(s => !s.optional || doneFor(s));
-  if (!sessions.length) return '';
+  if (!info || !sessions.length) return '';
   const t = today();
   const done = sessions.filter(s => doneFor(s)).length;
-  const week = planWeek(mondayKey);
   return `
     <section aria-label="Ta semaine" style="display:flex;flex-direction:column;gap:8px">
-      <div class="row-between small"><span class="muted">Semaine ${week} sur ${PLAN_WEEKS} · <b style="color:var(--fg)">${esc(phaseOf(week))}</b></span><span class="muted"><b style="color:var(--fg)">${done}</b> / ${sessions.length} séances</span></div>
+      <div class="row-between small"><span class="muted">${weekLabel(info)}</span><span class="muted"><b style="color:var(--fg)">${done}</b> / ${sessions.length}</span></div>
       <div class="lane" style="grid-template-columns:repeat(${sessions.length},minmax(0,1fr))">
         ${sessions.map(s => {
-          const k = s.race ? 'race' : s.sport;
           const d = doneFor(s);
           const isToday = s.date === t;
-          return `<div class="seg"><span class="bar ${k} ${d ? 'done' : ''} ${isToday ? 'today' : ''}"></span><span class="d ${isToday ? 'today' : ''}">${dowShort(s.date)}</span></div>`;
+          return `<div class="seg"><span class="bar ${sportTag(s)} ${d ? 'done' : ''} ${isToday ? 'today' : ''}"></span><span class="d ${isToday ? 'today' : ''}">${dowShort(s.date)}</span></div>`;
         }).join('')}
       </div>
     </section>`;
@@ -187,63 +210,70 @@ function lane(mondayKey) {
 
 // ───────── Écran : Aujourd'hui ─────────
 
+function countdownRow(r, t) {
+  const j = daysBetween(t, r.date);
+  let sub = r.note ?? '';
+  if (r.targetTimeS) {
+    const pred = predictRace(S.activities, t, 60, r.distanceKm);
+    sub = `Objectif ${fmtDuration(r.targetTimeS)}${r.bonus ? ` · bonus ${r.bonus.map(fmtDuration).join(' puis ')}` : ''}${pred ? ` · prédit ${fmtDuration(pred.time)}` : ''}`;
+  }
+  return `<a class="item" href="#/perfs"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${esc(r.name)}</span><span class="tiny muted">${esc(sub)}</span></span><span class="num" style="font-size:20px;white-space:nowrap">${j === 0 ? 'Jour J' : `J-${j}`}</span></a>`;
+}
+
 function viewToday() {
   const t = today();
-  const week = planWeek(t);
+  const info = planInfo(t);
   const todays = sessionsOn(t, S.moves);
-  const main = todays.find(s => !s.optional) ?? todays[0];
+  const main = todays.find(s => !s.optional && !s.fixed) ?? todays.find(s => !s.optional) ?? todays[0];
   let hero;
 
-  if (week === 0) {
-    const first = sessionsWithMoves(S.moves)[0];
-    hero = `
+  if (!info) {
+    const np = nextPlan(t);
+    const first = np ? sessionsWithMoves(S.moves).find(s => s.date >= np.start && !s.fixed) : null;
+    hero = np ? `
       <section class="card">
-        <span class="tag rest">Avant le plan</span>
-        <h2 class="h2">Ton plan commence ${esc(formatDay(PLAN_START))}</h2>
-        <span class="small muted">D'ici là : un footing facile de 30 min ou une petite séance de muscu, sans forcer.</span>
-        <div class="list"><div class="item"><span><span class="muted">1ʳᵉ séance</span> · ${esc(first.title)}</span><span class="num run-c" style="font-size:18px;white-space:nowrap">${esc(formatDay(first.date, { short: true }))}</span></div></div>
-      </section>`;
+        <span class="tag rest">${t > PLAN_START ? 'Transition' : 'Avant le plan'}</span>
+        <h2 class="h2">${esc(np.name)} : début ${esc(formatDay(np.start))}</h2>
+        <span class="small muted">${t > PLAN_START ? 'Récupère : 2 ou 3 footings faciles de 30 min, du renfo léger si tu as envie. Rien d’intense.' : 'D’ici là : un footing facile de 30 min ou un renfo léger, sans forcer.'}</span>
+        ${first ? `<div class="list"><div class="item"><span><span class="muted">1ʳᵉ séance</span> · ${esc(first.title)}</span><span class="num run-c" style="font-size:18px;white-space:nowrap">${esc(formatDay(first.date, { short: true }))}</span></div></div>` : ''}
+      </section>`
+      : `<section class="card"><span class="tag race">Saison terminée</span><h2 class="h2">Bravo pour ta saison !</h2><span class="small muted">Tes résultats sont dans Perfs. On prépare la suite avec le coach.</span></section>`;
   } else if (main) {
     hero = sessionCard(main);
-  } else if (t > RACE.date) {
-    hero = `<section class="card"><span class="tag race">Plan terminé</span><h2 class="h2">Bravo pour le ${esc(RACE.name)} !</h2><span class="small muted">Ton résultat apparaît dans Perfs dès que Strava l'a reçu. On prépare la suite avec le coach.</span></section>`;
   } else {
     hero = `<section class="card"><span class="tag rest">Repos</span><h2 class="h2">Jour de récupération</h2><span class="small muted">Marche, étirements, bon sommeil. Rien d'autre au programme.</span></section>`;
   }
 
-  // La suite
   const rows = [];
   const adv = adventRow(t);
   if (adv) rows.push(adv);
   for (const s of todays.filter(s => s !== main)) rows.push(rowSession(s, 'Aujourd’hui'));
   const nxt = nextSession(t, S.moves);
   if (nxt) rows.push(rowSession(nxt, capital(daysBetween(t, nxt.date) === 1 ? 'demain' : formatDay(nxt.date, { short: true }))));
-  const jRace = daysBetween(t, RACE.date);
-  if (jRace >= 0) {
-    const pred = predictRace(S.activities, t);
-    rows.push(`<a class="item" href="#/perfs"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${esc(RACE.name)} · ${jRace === 0 ? 'aujourd’hui' : `J-${jRace}`}</span><span class="tiny muted">Objectif ${fmtDuration(RACE.targetTimeS)}${pred ? ` · prédit ${fmtDuration(pred.time)}` : ''}</span></span>${I.next}</a>`);
-  }
+  for (const r of countdownRaces(t)) rows.push(countdownRow(r, t));
   rows.push(`<a class="item" href="#/ajout-course"><span class="dot run" style="border-radius:50%"></span><span class="grow"><span>Ajouter une course</span><span class="tiny muted">Une sortie qui n’est pas sur Strava</span></span>${I.next}</a>`);
 
   return `
     <div class="screen">
       ${topBar(esc(formatDay(t)), 'Aujourd’hui')}
-      ${week >= 1 && week <= PLAN_WEEKS ? lane(mondayOf(t)) : ''}
+      ${info ? lane(mondayOf(t)) : ''}
       ${hero}
       <section aria-label="La suite" class="list bordered">${rows.join('')}</section>
       ${syncLine()}
     </div>`;
 }
 
-function rowSession(s, when) {
-  const k = s.race ? 'race' : s.sport;
-  // Allure qui compte : la partie intense si elle dure 8 min ou plus, sinon la partie la plus longue (le footing).
-  const main = s.sport === 'run'
+function mainStep(s) {
+  return s.sport === 'run'
     ? s.steps.find(x => (x.kind === 'work' || x.kind === 'race') && x.min >= 8) ?? s.steps.reduce((m, x) => (x.min > m.min ? x : m))
     : null;
-  const pace = main ? main.pace : '';
+}
+
+function rowSession(s, when) {
+  const k = sportTag(s);
+  const pace = mainStep(s)?.pace ?? '';
   const href = s.sport === 'muscu' ? `#/seance/${s.id}` : `#/detail/${s.id}`;
-  return `<a class="item" href="${href}"><span class="dot ${k}"></span><span class="grow"><span><span class="muted">${esc(when)}</span> · ${esc(s.title)}</span>${s.optional ? '<span class="tiny muted">En option</span>' : ''}</span>${pace ? `<span class="num ${k === 'run' ? 'run-c' : ''}" style="font-size:18px">${esc(pace)}</span>` : I.next}</a>`;
+  return `<a class="item" href="${href}"><span class="dot ${k}"></span><span class="grow"><span><span class="muted">${esc(when)}</span> · ${esc(s.title)}</span>${s.optional ? '<span class="tiny muted">En option</span>' : ''}</span>${pace && pace !== 'à l’effort' ? `<span class="num ${k === 'run' ? 'run-c' : ''}" style="font-size:18px;white-space:nowrap">${esc(pace)}</span>` : I.next}</a>`;
 }
 
 function syncLine() {
@@ -252,7 +282,12 @@ function syncLine() {
   return `<span class="small muted" style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:#fc5200;border-radius:50%"></span>${S.syncing ? 'Synchronisation Strava…' : `Strava synchronisé${last ? ` à ${last.getHours()}:${String(last.getMinutes()).padStart(2, '0')}` : ''}`}</span>`;
 }
 
-// ───────── Écran : détail d'une séance (course) + déplacer ─────────
+// ───────── Écran : détail d'une séance + déplacer ─────────
+
+function planHref(date) {
+  const info = planInfo(date);
+  return info ? `#/plan/${info.plan.id}-${info.week}` : '#/plan';
+}
 
 function viewDetail(id) {
   const s = sessionsWithMoves(S.moves).find(x => x.id === id);
@@ -261,69 +296,80 @@ function viewDetail(id) {
   const options = Array.from({ length: 7 }, (_, i) => addDaysKey(monday, i));
   return `
     <div class="screen no-nav">
-      <header class="top"><a class="back" href="#/plan/${planWeek(s.date)}" aria-label="Retour">${I.back}</a></header>
+      <header class="top"><a class="back" href="${planHref(s.date)}" aria-label="Retour">${I.back}</a></header>
       ${sessionCard(s)}
+      ${s.fixed || s.race ? '<span class="tiny muted">Séance fixe : elle ne se déplace pas.</span>' : `
       <section class="field">
         <label class="section-title" for="move">Déplacer cette séance</label>
         <select id="move" data-action="move" data-id="${esc(s.id)}" style="min-height:48px;border-radius:14px;border:1px solid var(--border-strong);background:var(--surface);padding:0 12px">
           ${options.map(d => `<option value="${d}" ${d === s.date ? 'selected' : ''}>${esc(capital(formatDay(d)))}</option>`).join('')}
         </select>
-        <span class="tiny muted">Garde au moins un jour entre deux séances intenses, et pas de muscu jambes la veille d'une séance de qualité.</span>
-      </section>
+        <span class="tiny muted">Garde au moins un jour entre deux séances intenses, et pas de renfo jambes la veille d'une séance de qualité.</span>
+      </section>`}
     </div>`;
 }
 
 // ───────── Écran : Plan ─────────
 
-function viewPlan(weekArg) {
+function viewPlan(arg) {
   const t = today();
-  const cur = Math.min(PLAN_WEEKS, Math.max(1, planWeek(t) || 1));
-  const week = Math.min(PLAN_WEEKS, Math.max(1, Number(weekArg) || cur));
-  const monday = addDaysKey(PLAN_START, (week - 1) * 7);
+  const m = /^([a-z]+)-(\d+)$/.exec(arg ?? '');
+  const active = planInfo(t)?.plan ?? nextPlan(t) ?? PLANS[PLANS.length - 1];
+  const plan = (m && PLANS.find(p => p.id === m[1])) || active;
+  const curWeek = planInfo(t)?.plan === plan ? planInfo(t).week : 1;
+  const week = Math.min(plan.weeks, Math.max(1, m ? Number(m[2]) : Number(arg) || curWeek));
+  const monday = addDaysKey(plan.start, (week - 1) * 7);
+  const info = planInfo(monday);
   const sessions = sessionsOfWeek(monday, S.moves);
   const days = Array.from({ length: 7 }, (_, i) => addDaysKey(monday, i));
-  const km = sessions.filter(s => s.sport === 'run' && !s.optional).reduce((a, s) => a + s.estKm, 0);
-  const nMuscu = sessions.filter(s => s.sport === 'muscu').length;
+  const km = sessions.filter(s => s.sport === 'run' && !s.optional).reduce((a, s) => a + (s.estKm ?? 0), 0);
+  const nRenfo = sessions.filter(s => s.sport === 'muscu').length;
+  const nFoot = sessions.filter(s => s.sport === 'foot').length;
+  const race = raceById(plan.raceId);
 
-  const phaseBar = PHASES.map(p => {
+  const phaseBar = plan.phases.map(p => {
     const state = p.weeks.includes(week) ? 'cur' : Math.max(...p.weeks) < week ? 'past' : '';
     return `<span class="${state}" style="flex-grow:${p.weeks.length}"></span>`;
   }).join('');
-  const phaseNames = PHASES.map(p => `<span style="flex-grow:${p.weeks.length};${p.weeks.includes(week) ? 'color:var(--fg);font-weight:700' : ''}">${esc(p.name)}</span>`).join('');
+  const phaseNames = plan.phases.map(p => `<span style="flex-grow:${p.weeks.length};${p.weeks.includes(week) ? 'color:var(--fg);font-weight:700' : ''}">${esc(p.name)}</span>`).join('');
 
   const rows = days.map(d => {
     const list = sessions.filter(s => s.date === d);
     const dn = `<div class="dn"><span class="tiny">${dowShort(d)}</span><b>${dayNum(d)}</b></div>`;
     if (!list.length) return `<div class="day ${d === t ? 'today' : ''}">${dn}<span class="vbar"></span><span class="grow muted small" style="flex:1">Repos</span></div>`;
     return list.map(s => {
-      const k = s.race ? 'race' : s.sport;
       const done = doneFor(s);
       const act = runFor(s);
-      const sub = act ? `${fmtKm(act.distance)} km · ${fmtPace(paceOf(act))}/km · Strava` : s.sport === 'run' ? `Course · ~${String(s.estKm).replace('.', ',')} km` : `Muscu · ${s.minutes} min`;
+      const sub = act ? `${fmtKm(act.distance)} km · ${fmtPace(paceOf(act))}/km · Strava`
+        : s.sport === 'run' ? `Course · ~${String(s.estKm).replace('.', ',')} km${mainStep(s) && mainStep(s).pace !== 'à l’effort' ? ` · ${mainStep(s).pace}/km` : ''}`
+          : s.sport === 'foot' ? 'Foot · fixe' : s.sport === 'hyrox' ? 'HYROX · mode tranquille' : `Renfo · ${s.minutes} min`;
       const href = s.sport === 'muscu' ? `#/seance/${s.id}` : `#/detail/${s.id}`;
       const right = done ? `<span class="check" aria-label="Fait">${I.check}</span>` : d === t ? '<span class="pill lift">Aujourd’hui</span>' : I.next;
-      return `<a class="day ${d === t ? 'today' : ''} ${s.optional ? 'optional' : ''}" href="${href}">${dn}<span class="vbar ${k}"></span><span class="grow" style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:${d === t ? 700 : 400}">${esc(s.title)}</span><span class="tiny muted">${esc(sub)}${s.optional ? ' · option' : ''}</span></span>${right}</a>`;
+      return `<a class="day ${d === t ? 'today' : ''} ${s.optional ? 'optional' : ''}" href="${href}">${dn}<span class="vbar ${sportTag(s)}"></span><span class="grow" style="flex:1;display:flex;flex-direction:column;min-width:0"><span style="font-weight:${d === t || s.race ? 700 : 400}">${esc(s.title)}</span><span class="tiny muted">${esc(sub)}${s.optional ? ' · option' : ''}</span></span>${right}</a>`;
     }).join('');
   }).join('');
 
+  const tabs = PLANS.map(p => `<a class="chip" href="#/plan/${p.id}-1" aria-current="${p === plan}" style="text-decoration:none;display:inline-flex;align-items:center;${p === plan ? 'background:var(--fg);color:var(--bg);border-color:var(--fg)' : ''}">${esc(p.name)}</a>`).join('');
+
   return `
     <div class="screen">
-      ${topBar(`${esc(RACE.name)} · J-${Math.max(0, daysBetween(t, RACE.date))}`, 'Plan')}
+      ${topBar(race ? `${esc(race.name)} · J-${Math.max(0, daysBetween(t, race.date))}` : esc(plan.name), 'Plan')}
+      <div class="chips">${tabs}</div>
       <section aria-label="Phases du plan" style="display:flex;flex-direction:column;gap:8px">
         <div class="phases">${phaseBar}<span style="flex-grow:0;background:none;color:var(--muted)">${I.flag}</span></div>
         <div class="tiny muted" style="display:flex;gap:4px">${phaseNames}<span style="width:16px"></span></div>
       </section>
       <div class="row-between" style="align-items:center">
-        <a class="icon-btn square" href="#/plan/${Math.max(1, week - 1)}" aria-label="Semaine précédente" ${week === 1 ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>${I.back}</a>
-        <div style="display:flex;flex-direction:column;align-items:center"><span class="num" style="font-size:22px;line-height:1">Semaine ${week}</span><span class="tiny muted">${esc(formatDay(monday, { withDow: false }))} – ${esc(formatDay(addDaysKey(monday, 6), { withDow: false }))}</span></div>
-        <a class="icon-btn square" href="#/plan/${Math.min(PLAN_WEEKS, week + 1)}" aria-label="Semaine suivante" ${week === PLAN_WEEKS ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>${I.next}</a>
+        <a class="icon-btn square" href="#/plan/${plan.id}-${Math.max(1, week - 1)}" aria-label="Semaine précédente" ${week === 1 ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>${I.back}</a>
+        <div style="display:flex;flex-direction:column;align-items:center"><span class="num" style="font-size:22px;line-height:1">Semaine ${week}${info?.deload ? ' · allégée' : ''}</span><span class="tiny muted">${esc(formatDay(monday, { withDow: false }))} – ${esc(formatDay(addDaysKey(monday, 6), { withDow: false }))}${info?.summer ? ' · été' : ''}</span></div>
+        <a class="icon-btn square" href="#/plan/${plan.id}-${Math.min(plan.weeks, week + 1)}" aria-label="Semaine suivante" ${week === plan.weeks ? 'aria-disabled="true" style="opacity:.4;pointer-events:none"' : ''}>${I.next}</a>
       </div>
       <section aria-label="Séances de la semaine">${rows}</section>
-      <div class="row-between small muted"><span>Prévu : <b class="run-c">${String(km).replace('.', ',')} km</b> · <b class="lift-c">${nMuscu} muscu</b></span><a href="#/ajout-course" class="run-c" style="text-decoration:none">+ Ajouter une course</a></div>
+      <div class="row-between small muted" style="flex-wrap:wrap;gap:6px"><span>Prévu : <b class="run-c">${String(Math.round(km * 10) / 10).replace('.', ',')} km</b> · <b class="lift-c">${nRenfo} renfo</b>${nFoot ? ` · ${nFoot} foot` : ''}</span><a href="#/ajout-course" class="run-c" style="text-decoration:none">+ Ajouter une course</a></div>
     </div>`;
 }
 
-// ───────── Écran : séance de musculation ─────────
+// ───────── Écran : séance de renfo ─────────
 
 async function openSeance(plannedId) {
   const planned = sessionsWithMoves(S.moves).find(s => s.id === plannedId && s.sport === 'muscu');
@@ -395,13 +441,14 @@ function viewSeance() {
       </div>
     </section>` : '';
 
-  const unit = ex.unit === 's' ? 's' : 'reps';
+  const unit = ['s', 'm', 'pas'].includes(ex.unit) ? ex.unit : 'reps';
+  const stepBy = { s: 5, m: 10, pas: 2 }[unit] ?? 1;
   const nextSetBlock = done.length < ex.sets ? `
     <section class="card" style="padding:14px 16px;gap:10px;border-radius:20px">
       <div class="row-between"><span class="eyebrow" style="font-size:12px">Série ${done.length + 1}</span><span class="tiny ${d.hint.startsWith('+') ? 'ok-c' : 'muted'}">${esc(d.hint)}</span></div>
       <div style="display:grid;grid-template-columns:${ex.loaded ? 'repeat(2,minmax(0,1fr))' : '1fr'};gap:12px">
         ${ex.loaded ? `<div class="stepper"><button type="button" data-action="kg" data-d="-2.5" aria-label="Moins 2,5 kg">−</button><span class="v"><label class="tiny muted" for="kg-input" style="order:2">kg</label><input id="kg-input" inputmode="decimal" value="${fmtKg(d.kg)}" aria-label="Charge en kg"></span><button type="button" data-action="kg" data-d="2.5" aria-label="Plus 2,5 kg">+</button></div>` : ''}
-        <div class="stepper" ${ex.loaded ? 'style="padding-left:12px;border-left:1px solid var(--line)"' : ''}><button type="button" data-action="reps" data-d="${unit === 's' ? -5 : -1}" aria-label="Moins">−</button><span class="v"><b id="reps-v">${d.reps}</b><span class="tiny muted">${unit}</span></span><button type="button" data-action="reps" data-d="${unit === 's' ? 5 : 1}" aria-label="Plus">+</button></div>
+        <div class="stepper" ${ex.loaded ? 'style="padding-left:12px;border-left:1px solid var(--line)"' : ''}><button type="button" data-action="reps" data-d="-${stepBy}" aria-label="Moins">−</button><span class="v"><b id="reps-v">${d.reps}</b><span class="tiny muted">${unit}</span></span><button type="button" data-action="reps" data-d="${stepBy}" aria-label="Plus">+</button></div>
       </div>
     </section>` : `
     <section class="card" style="padding:14px 16px;border-radius:20px">
@@ -409,7 +456,7 @@ function viewSeance() {
       ${se.exIndex < planned.exercises.length - 1 ? `<button type="button" class="btn run block" data-action="next-ex">Exercice suivant : ${esc(planned.exercises[se.exIndex + 1].name)}</button>` : ''}
     </section>`;
 
-  const doneList = done.map((s, i) => `<span>S${i + 1} · ${ex.loaded ? `${fmtKg(s.kg)} × ` : ''}${s.reps}${unit === 's' ? ' s' : ''}${s.feel ? ` · <span style="color:var(--fg-2)">${s.feel}</span>` : ''}</span>`).join('');
+  const doneList = done.map((s, i) => `<span>S${i + 1} · ${ex.loaded ? `${fmtKg(s.kg)} × ` : ''}${s.reps}${unitSuffix(unit)}${s.feel ? ` · <span style="color:var(--fg-2)">${s.feel}</span>` : ''}</span>`).join('');
 
   const cta = allDone || (se.exIndex === planned.exercises.length - 1 && done.length >= ex.sets)
     ? `<button type="button" class="btn primary block" data-action="finish">Terminer la séance</button>`
@@ -461,12 +508,12 @@ function viewFin(id) {
   const hero = top ? `
     <section class="record">
       <span class="pill ok" style="align-self:flex-start;letter-spacing:.12em;text-transform:uppercase;font-size:11px">Nouveau record</span>
-      <span class="small" style="color:var(--fg-2);margin-top:6px">${esc(top.name)} · 1RM estimé</span>
-      <span class="big">${Math.round(top.e1rm)}<span style="font-size:32px;color:var(--fg)"> kg</span></span>
-      <span class="small ok-c" style="font-weight:700">+${Math.round(top.e1rm - top.previous)} kg par rapport à ton meilleur</span>
-      <span class="small muted">Meilleure série : ${top.reps} × ${fmtKg(top.kg)} kg${top.feel ? `, ${top.feel}` : ''}</span>
+      <span class="small" style="color:var(--fg-2);margin-top:6px">${esc(top.name)}</span>
+      <span class="big">${top.kg > 0 ? `${fmtKg(top.kg)}<span style="font-size:32px;color:var(--fg)"> kg</span>` : `${top.reps}<span style="font-size:32px;color:var(--fg)">${unitSuffix(top.unit) || ' reps'}</span>`}</span>
+      <span class="small ok-c" style="font-weight:700">${top.kg > top.previous.kg ? `+${fmtKg(top.kg - top.previous.kg)} kg` : `+${top.reps - top.previous.reps}${unitSuffix(top.unit) || ' reps'}`} par rapport à ton meilleur</span>
+      <span class="small muted">Meilleure série : ${esc(setLabel(top))}${top.feel ? `, ${top.feel}` : ''}</span>
     </section>` : `
-    <section class="card"><span class="tag muscu">Séance validée</span><span class="small muted">${previous.length ? 'Pas de nouveau record aujourd’hui : la régularité fait le travail.' : 'Première séance enregistrée : tes prochains records se calculeront à partir d’elle.'}</span></section>`;
+    <section class="card"><span class="tag muscu">Renfo validé</span><span class="small muted">${previous.length ? 'Pas de nouveau record aujourd’hui : la régularité fait le travail.' : 'Première séance enregistrée : tes prochains records se calculeront à partir d’elle.'}</span></section>`;
 
   return `
     <div class="screen no-nav">
@@ -475,11 +522,11 @@ function viewFin(id) {
       ${hero}
       <section class="stats3">
         <div><span class="lbl">Séries</span><span class="val">${w.sets.length}</span></div>
-        <div><span class="lbl">Soulevé</span><span class="val">${(tonnage / 1000).toFixed(1).replace('.', ',')}<span class="unit"> t</span></span></div>
+        <div><span class="lbl">Exercices</span><span class="val">${byEx.length}</span></div>
         <div><span class="lbl">Records</span><span class="val ${recs.length ? 'ok-c' : ''}">${recs.length}</span></div>
       </section>
       <section class="list bordered" aria-label="Détail des exercices">
-        ${byEx.map(e => `<div class="item"><span>${esc(e.name)}</span><span class="small muted">${e.sets} × ${Math.max(...e.reps)}${e.unit === 's' ? ' s' : ''}${e.maxKg ? ` · jusqu'à <b style="color:var(--fg)">${fmtKg(e.maxKg)} kg</b>` : ''}</span></div>`).join('') || '<div class="item muted">Aucune série enregistrée.</div>'}
+        ${byEx.map(e => `<div class="item"><span>${esc(e.name)}</span><span class="small muted">${e.sets} × ${Math.max(...e.reps)}${unitSuffix(e.unit)}${e.maxKg ? ` · jusqu'à <b style="color:var(--fg)">${fmtKg(e.maxKg)} kg</b>` : ''}</span></div>`).join('') || '<div class="item muted">Aucune série enregistrée.</div>'}
       </section>
       <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
         <button type="button" class="btn" data-action="share" data-id="${esc(w.id)}">Partager</button>
@@ -499,7 +546,8 @@ function viewPerfs() {
     const avg4 = weeks.slice(-4).reduce((s, w) => s + w.km, 0) / 4;
     const max = Math.max(5, ...weeks.map(w => w.km));
     const recs = runRecords(S.activities);
-    const pred = predictRace(S.activities, t);
+    const goal = nextRace(t, { withTarget: true });
+    const pred = goal ? predictRace(S.activities, t, 60, goal.distanceKm) : null;
     body = !S.activities.some(isRun) ? emptyState('Aucune course pour l’instant', stravaConnected() ? 'Tes sorties Strava apparaîtront ici.' : 'Connecte Strava dans Profil pour voir tes sorties.') : `
       <section style="display:flex;flex-direction:column;gap:2px">
         <span class="small muted">Moyenne des 4 dernières semaines</span>
@@ -512,11 +560,11 @@ function viewPerfs() {
         <div class="row-between tiny muted"><span>${esc(formatDay(weeks[0].start, { short: true, withDow: false }))}</span><span>Cette semaine</span></div>
       </section>
       <section>
-        <h2 class="section-title">Objectif · ${esc(RACE.name)}</h2>
+        <h2 class="section-title">${goal ? `Objectif · ${esc(goal.name)} · ${esc(capital(formatDay(goal.date, { short: true })))}` : 'Objectif'}</h2>
         <div class="stats3">
-          <div><span class="lbl">Objectif</span><span class="val">${fmtDuration(RACE.targetTimeS)}</span></div>
-          <div><span class="lbl">Prédit</span><span class="val ${pred && pred.time <= RACE.targetTimeS ? 'ok-c' : 'run-c'}">${pred ? fmtDuration(pred.time) : '–'}</span></div>
-          <div><span class="lbl">Allure</span><span class="val">${pred ? fmtPace(pred.time / RACE.distanceKm) : '–'}</span></div>
+          <div><span class="lbl">Objectif</span><span class="val">${goal ? fmtDuration(goal.targetTimeS) : '–'}</span></div>
+          <div><span class="lbl">Prédit</span><span class="val ${pred && goal && pred.time <= goal.targetTimeS ? 'ok-c' : 'run-c'}">${pred ? fmtDuration(pred.time) : '–'}</span></div>
+          <div><span class="lbl">Allure</span><span class="val">${pred ? fmtPace(pred.time / goal.distanceKm) : '–'}</span></div>
         </div>
         <p class="tiny muted" style="margin:8px 0 0">${pred ? `D'après ta sortie du ${esc(formatDay(activityDay(pred.from), { short: true }))} (${fmtKm(pred.from.distance)} km). La prédiction s'améliore avec tes séances.` : 'Fais une sortie de 3 km ou plus pour obtenir une prédiction.'}</p>
       </section>
@@ -526,10 +574,10 @@ function viewPerfs() {
       </section>`;
   } else {
     const recs = liftRecords(S.workouts.filter(w => w.endedAt));
-    body = !recs.length ? emptyState('Pas encore de records de muscu', 'Ils apparaîtront après ta première séance enregistrée.') : `
-      <section class="list bordered" aria-label="Records de musculation">
-        <h2 class="section-title">1RM estimé par exercice</h2>
-        ${recs.map(r => `<div class="item"><span class="grow"><span>${esc(r.name)}</span><span class="tiny muted">${r.reps} × ${fmtKg(r.kg)} kg · ${esc(formatDay(r.date, { short: true }))}</span></span><b class="num" style="font-size:24px">${Math.round(r.e1rm)} kg</b></div>`).join('')}
+    body = !recs.length ? emptyState('Pas encore de records de renfo', 'Ils apparaîtront après ta première séance enregistrée.') : `
+      <section class="list bordered" aria-label="Records de renfo">
+        <h2 class="section-title">Meilleure série par exercice</h2>
+        ${recs.map(r => `<div class="item"><span class="grow"><span>${esc(r.name)}</span><span class="tiny muted">${esc(formatDay(r.date, { short: true }))}</span></span><b class="num" style="font-size:20px;text-align:right">${esc(setLabel(r))}</b></div>`).join('')}
       </section>`;
   }
   return `
@@ -537,7 +585,7 @@ function viewPerfs() {
       <header class="top" style="align-items:flex-end"><h1 class="title">Perfs</h1>
         <div class="seg-ctrl" role="group" aria-label="Sport">
           <button type="button" data-action="perf-tab" data-tab="course" aria-pressed="${course}">Course</button>
-          <button type="button" data-action="perf-tab" data-tab="muscu" aria-pressed="${!course}" ${!course ? 'style="background:var(--lift);color:#1a0802"' : ''}>Muscu</button>
+          <button type="button" data-action="perf-tab" data-tab="muscu" aria-pressed="${!course}" ${!course ? 'style="background:var(--lift);color:#1a0802"' : ''}>Renfo</button>
         </div>
       </header>
       ${body}
@@ -555,14 +603,14 @@ function viewCoach() {
       <section class="notice">
         <span class="eyebrow coach-c">Prochaine étape du projet</span>
         <h2 class="h2" style="font-size:26px">Ton coach IA arrive</h2>
-        <span class="small" style="color:var(--fg-2)">Il connaîtra ton plan, tes sorties Strava et tes séances de muscu. Tu pourras lui parler (« j'ai mal dormi », « je peux décaler mon seuil ? ») et il te proposera des changements que tu valideras d'un tap.</span>
+        <span class="small" style="color:var(--fg-2)">Il connaîtra ton plan, tes sorties Strava et tes séances de renfo. Tu pourras lui parler (« j'ai mal dormi », « je peux décaler mon seuil ? ») et il te proposera des changements que tu valideras d'un tap.</span>
       </section>
       <section class="list bordered">
         <h2 class="section-title">En attendant, les règles d'or</h2>
-        <div class="item"><span>Footing : tu dois pouvoir parler en courant (6:00–6:30/km).</span></div>
+        <div class="item"><span>Footing : tu dois pouvoir parler en courant (${esc(seasonEf())}/km).</span></div>
         <div class="item"><span>Une douleur qui dure plus de 2–3 jours : on allège et on consulte.</span></div>
-        <div class="item"><span>Pas de muscu jambes la veille d'une séance de qualité.</span></div>
-        <div class="item"><span>Le jour J : 1ᵉʳ km à 5:15–5:20, côtes à l'effort, accélère sur les 2 derniers km.</span></div>
+        <div class="item"><span>Pas de renfo jambes la veille d'une séance de qualité.</span></div>
+        <div class="item"><span>Le jour J : pars un peu plus lentement que ton allure objectif sur le 1ᵉʳ km, puis accélère sur la fin.</span></div>
       </section>
     </div>`;
 }
@@ -577,7 +625,7 @@ function viewNutrition() {
       ${topBar('Repas et protéines', 'Nutrition', '')}
       <section class="list bordered">
         <div class="item">
-          <span class="grow"><span style="font-weight:700">Whey · 30 g</span><span class="tiny muted">Après la muscu, si tu manques de protéines</span></span>
+          <span class="grow"><span style="font-weight:700">Whey · 30 g</span><span class="tiny muted">Après le renfo, si tu manques de protéines</span></span>
           <button type="button" class="btn small" data-action="whey" aria-pressed="${whey}" style="${whey ? 'border-color:var(--ok);color:var(--ok)' : ''}">${whey ? `${I.check} Prise` : 'Prise'}</button>
         </div>
         <div class="item">
@@ -904,7 +952,7 @@ function viewAvent() {
       <div class="advent-grid">${boxes}</div>
       <div class="row-between tiny muted" style="flex-wrap:wrap;gap:8px">
         <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:var(--run)"></span>Séance du plan</span>
-        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:var(--lift)"></span>Jour de muscu</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:var(--lift)"></span>Jour de renfo</span>
         <span>Sans trait : mini-sortie facile</span>
       </div>
       <p class="tiny muted" style="margin:0">Une douleur, de la fièvre, une grosse fatigue ? Utilise un joker plutôt que de forcer : ta course du 9 janvier passe avant le calendrier.</p>
@@ -919,13 +967,13 @@ function viewAventCase(dayArg) {
   if (st === 'locked') return viewAvent();
   const ran = kmOn(c.date, S.activities);
   const jokersLeft = ADVENT_JOKERS - S.adventJokers.length;
-  const kindLabel = { plan: 'Séance du plan', muscu: 'Avant ta muscu', recup: 'Récupération', mini: 'Mini-sortie' }[c.kind];
+  const kindLabel = { plan: 'Séance du plan', muscu: 'Avant ton renfo', recup: 'Récupération', mini: 'Mini-sortie' }[c.kind];
   const status = st === 'done'
     ? `<span class="pill ok" style="align-self:flex-start">${I.check} Case réussie${c.kind !== 'plan' ? ` · ${fmtKm(ran * 1000)} km courus` : ''}</span>`
     : st === 'joker'
       ? '<span class="pill" style="align-self:flex-start;background:var(--coach-soft);color:var(--coach)">★ Joker utilisé</span>'
       : `<span class="small muted">${st === 'today' ? 'Lance ta montre ou Strava : la case se coche toute seule après ta sortie.' : 'Cette case n’a pas été validée.'}${ran > 0 && c.kind !== 'plan' ? ` Tu as couru ${fmtKm(ran * 1000)} km ce jour-là.` : ''}</span>`;
-  const sessionLink = c.sessionId ? `<a class="btn block ${c.kind === 'muscu' ? '' : 'run'}" href="${c.kind === 'muscu' ? `#/seance/${c.sessionId}` : `#/detail/${c.sessionId}`}">${c.kind === 'muscu' ? 'Ouvrir la séance de muscu' : 'Voir le détail de la séance'}</a>` : '';
+  const sessionLink = c.sessionId ? `<a class="btn block ${c.kind === 'muscu' ? '' : 'run'}" href="${c.kind === 'muscu' ? `#/seance/${c.sessionId}` : `#/detail/${c.sessionId}`}">${c.kind === 'muscu' ? 'Ouvrir la séance de renfo' : 'Voir le détail de la séance'}</a>` : '';
   const jokerBtn = ['today', 'missed'].includes(st) && jokersLeft > 0
     ? `<button type="button" class="btn block" data-action="advent-joker" data-date="${c.date}" style="border-color:#3b3170;color:var(--coach)">Utiliser un joker (${jokersLeft} restant${jokersLeft > 1 ? 's' : ''})</button>` : '';
   return `
@@ -981,8 +1029,9 @@ function viewProfil() {
       <section style="display:flex;flex-direction:column;gap:12px">
         <h2 class="section-title">Toi</h2>
         <div class="field"><label class="small" for="weight">Poids (kg) · sert au calcul des protéines</label><input id="weight" inputmode="decimal" value="${esc(S.settings.weightKg ?? '')}" data-action="weight" placeholder="Par exemple 72"></div>
+        <div class="field"><label class="small" for="vma">Ma VMA (km/h) · recale toutes les allures du plan 2027</label><input id="vma" inputmode="decimal" value="${esc(String(getVma()).replace('.', ','))}" data-action="vma" placeholder="13"><span class="tiny muted">Après un test (demi-Cooper) : VMA = distance parcourue en 6 min, en mètres, ÷ 100. Footing actuel : ${esc(seasonEf())}/km.</span></div>
         <div class="list bordered">
-          <div class="item"><span class="grow"><span>${esc(RACE.name)} · ${RACE.distanceKm} km</span><span class="tiny muted">${esc(capital(formatDay(RACE.date)))}</span></span><b class="num" style="font-size:20px">${fmtDuration(RACE.targetTimeS)}</b></div>
+          ${RACES_LIST()}
         </div>
       </section>
 
@@ -1350,6 +1399,16 @@ document.addEventListener('change', async (e) => {
     await db.set('moves', S.moves);
     toast(`Séance déplacée au ${formatDay(el.value)}`);
     render();
+  }
+  if (el.dataset.action === 'vma') {
+    const v = Number(el.value.replace(',', '.'));
+    if (Number.isFinite(v) && v >= 8 && v <= 25) {
+      S.settings.vma = Math.round(v * 10) / 10;
+      setVma(S.settings.vma);
+      await db.set('settings', S.settings);
+      toast(`VMA ${String(S.settings.vma).replace('.', ',')} km/h : allures recalculées`);
+      render();
+    } else toast('VMA invalide (entre 8 et 25 km/h)');
   }
   if (el.dataset.action === 'weight') {
     const v = Number(el.value.replace(',', '.'));

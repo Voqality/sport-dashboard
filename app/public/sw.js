@@ -1,5 +1,5 @@
 // Service worker : l'app s'ouvre et fonctionne sans réseau (à la salle, en mode avion).
-const VERSION = 'hybrid-v1.4.0';
+const VERSION = 'hybrid-v2.0.0';
 const SHELL = [
   '/',
   '/index.html',
@@ -8,6 +8,7 @@ const SHELL = [
   '/js/app.js',
   '/js/db.js',
   '/js/plan.js',
+  '/js/season2027.js',
   '/js/recipes.js',
   '/js/advent.js',
   '/js/stats.js',

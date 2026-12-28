@@ -3,9 +3,10 @@
 Application installable sur téléphone (PWA), servie gratuitement par ton Worker Cloudflare
 **`https://hybrid.itsvoqaah.workers.dev`**.
 
-- **Aujourd'hui** : la séance du jour de ton plan « Défi de la colline », cochée automatiquement quand Strava reçoit ta sortie.
+- **Aujourd'hui** : la séance du jour (plan « Défi de la colline » jusqu'au 9 janvier, puis saison 2027 jusqu'au 10 km de Cholet le 31 octobre), cochée automatiquement quand Strava reçoit ta sortie, et les comptes à rebours HYROX et 10 km de Cholet.
 - **Plan** : les 7 semaines jusqu'au 9 janvier, avec la possibilité de déplacer une séance.
-- **Séance muscu** : saisie série par série, ressenti Facile / Correct / Dur, charge ajustée automatiquement, minuteur de repos, records.
+- **Séance renfo** (maison : sac lesté, sac de sable, 2 bidons ; spécial HYROX à partir d'avril) : saisie série par série (reps, pas, mètres), ressenti Facile / Correct / Dur, charge ajustée automatiquement, minuteur de repos, records.
+- **VMA** (Profil) : après chaque test (janvier, avril, août), entre ta nouvelle VMA, toutes les allures de la saison sont recalculées.
 - **Perfs** : km par semaine, records, chrono prédit sur 8 km comparé à ton objectif (41:20).
 - **Nutrition** : suivi de la créatine (jours de suite), de la whey et de ta cible de protéines.
 - **Profil** : connexion Strava, poids, sauvegarde et restauration.
@@ -81,7 +82,8 @@ Dans **Profil**, touche **Sauvegarder** chaque semaine, puis enregistre le fichi
 | Fichier | Rôle |
 |---|---|
 | `worker/index.js` | Relais Strava : échange du code, rafraîchissement du jeton, lecture des activités |
-| `public/js/plan.js` | Le plan « Défi de la colline » (séances, allures, phases) et les dates |
+| `public/js/plan.js` | Les plans, les courses et objectifs, les dates ; le plan « Défi de la colline » |
+| `public/js/season2027.js` | La saison 2027 (40 semaines, 4 phases, semaines allégées, renfo maison / HYROX, allures selon la VMA) |
 | `public/js/stats.js` | Calculs : 1RM, charge proposée, records, km par semaine, prédiction de chrono |
 | `public/js/strava.js` | Connexion et synchronisation Strava |
 | `public/js/db.js` | Stockage sur le téléphone (IndexedDB), sauvegarde et restauration |
