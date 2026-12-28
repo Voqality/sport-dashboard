@@ -5,7 +5,7 @@ import { buildSeason, renfoExercises, SEASON_START, SEASON_WEEKS, SEASON_PHASES,
 
 /** Courses et objectifs. countdown : affichée en compte à rebours sur l'écran Aujourd'hui. */
 export const RACES = [
-  { id: 'defi', name: 'Défi de la colline', date: '2027-01-09', distanceKm: 8, targetTimeS: 41 * 60 + 20, countdown: true },
+  { id: 'defi', name: 'Défi de la colline', date: '2027-01-09', distanceKm: 8, targetTimeS: 43 * 60 + 30, bonus: [42 * 60], countdown: true, note: 'Course fun' },
   { id: 'nuaille', name: '8 km de Nuaillé', date: '2027-03-14', distanceKm: 8, targetTimeS: 42 * 60 },
   { id: 'test5k', name: 'Test 5 km', date: '2027-06-08', distanceKm: 5, targetTimeS: 24 * 60 + 30 },
   { id: 'hyrox', name: 'HYROX', date: '2027-06-19', kind: 'hyrox', countdown: true, note: 'Mode tranquille, 19-20 juin' },
@@ -33,7 +33,7 @@ export const PLANS = [
 
 export const PACES = {
   ef: '6:00–6:30',
-  course: '5:10',
+  course: '5:25',
   seuil: '4:55–5:00',
   rapide: '4:30–4:40',
 };
@@ -87,24 +87,24 @@ const COLLINE_SESSIONS = [
     [{ kind: 'easy', label: '35 min EF', min: 35, pace: PACES.ef }, { kind: 'work', label: '6 × 15 s vite', min: 3, pace: PACES.rapide }]),
   muscu('2026-11-26'),
   optional('2026-11-27'),
-  run('2026-11-29', '5 km dont 2 km à allure course', '3 km tranquille puis 2 km à 5:10/km', 5,
-    [{ kind: 'easy', label: '3 km EF', min: 19, pace: PACES.ef }, { kind: 'work', label: '2 km à 5:10', min: 10, pace: PACES.course }]),
+  run('2026-11-29', '5 km dont 2 km à allure course', '3 km tranquille puis 2 km à 5:25/km', 5,
+    [{ kind: 'easy', label: '3 km EF', min: 19, pace: PACES.ef }, { kind: 'work', label: '2 km à 5:25', min: 10, pace: PACES.course }]),
 
   // Semaine 2 · Reprise
   run('2026-12-01', 'Fractionné 8 × 1 min', '8 × (1 min rapide / 1 min trot)', 6.5,
     [warm, { kind: 'work', label: '8 × 1 min rapide', min: 8, pace: PACES.rapide, reps: 8, recovery: '1 min trot' }, cool(5)]),
   muscu('2026-12-03'),
   optional('2026-12-04'),
-  run('2026-12-06', '6 km dont 3 × 1 km à allure course', '3 × 1 km à 5:10, récup 2 min en trottinant', 6,
-    [{ kind: 'easy', label: '2 km EF', min: 13, pace: PACES.ef }, { kind: 'work', label: '3 × 1 km à 5:10', min: 16, pace: PACES.course, reps: 3, recovery: '2 min' }, cool(5)]),
+  run('2026-12-06', '6 km dont 3 × 1 km à allure course', '3 × 1 km à 5:25, récup 2 min en trottinant', 6,
+    [{ kind: 'easy', label: '2 km EF', min: 13, pace: PACES.ef }, { kind: 'work', label: '3 × 1 km à 5:25', min: 16, pace: PACES.course, reps: 3, recovery: '2 min' }, cool(5)]),
 
   // Semaine 3 · Développement
   run('2026-12-08', 'Côtes 8 × 30 s', 'En montée, effort fort ; redescends en marchant', 5.5,
     [warm, { kind: 'work', label: '8 × 30 s en côte', min: 10, pace: 'à l’effort', reps: 8, recovery: 'descente en marchant' }, cool()]),
   muscu('2026-12-10'),
   optional('2026-12-11'),
-  run('2026-12-13', '7 km dont 2 × 2 km à allure course', '2 × 2 km à 5:10, récup 2 min', 7,
-    [{ kind: 'easy', label: '2 km EF', min: 13, pace: PACES.ef }, { kind: 'work', label: '2 × 2 km à 5:10', min: 23, pace: PACES.course, reps: 2, recovery: '2 min' }, cool(6)]),
+  run('2026-12-13', '7 km dont 2 × 2 km à allure course', '2 × 2 km à 5:25, récup 2 min', 7,
+    [{ kind: 'easy', label: '2 km EF', min: 13, pace: PACES.ef }, { kind: 'work', label: '2 × 2 km à 5:25', min: 23, pace: PACES.course, reps: 2, recovery: '2 min' }, cool(6)]),
 
   // Semaine 4 · Développement
   run('2026-12-15', '5 × 1 000 m au seuil', '5 × 1 000 m à 4:55–5:00, récup 2 min', 8,
@@ -122,19 +122,19 @@ const COLLINE_SESSIONS = [
     [{ kind: 'easy', label: '6 km EF', min: 38, pace: PACES.ef }]),
 
   // Semaine 6 · Spécifique
-  run('2026-12-29', '2 × 3 km à allure course', '2 × 3 km à 5:10, récup 3 min', 9,
-    [warm, { kind: 'work', label: '2 × 3 km à 5:10', min: 34, pace: PACES.course, reps: 2, recovery: '3 min' }, cool()]),
+  run('2026-12-29', '2 × 3 km à allure course', '2 × 3 km à 5:25, récup 3 min', 9,
+    [warm, { kind: 'work', label: '2 × 3 km à 5:25', min: 34, pace: PACES.course, reps: 2, recovery: '3 min' }, cool()]),
   muscu('2026-12-31', 'derniere'),
-  run('2027-01-03', '8 km, dernier km à allure course', '7 km tranquille puis 1 km à 5:10', 8,
-    [{ kind: 'easy', label: '7 km EF', min: 44, pace: PACES.ef }, { kind: 'work', label: '1 km à 5:10', min: 5, pace: PACES.course }]),
+  run('2027-01-03', '8 km, dernier km à allure course', '7 km tranquille puis 1 km à 5:25', 8,
+    [{ kind: 'easy', label: '7 km EF', min: 44, pace: PACES.ef }, { kind: 'work', label: '1 km à 5:25', min: 5, pace: PACES.course }]),
 
   // Semaine 7 · Affûtage
-  run('2027-01-05', '3 × 1 km à allure course', '3 × 1 km à 5:10 puis 4 accélérations', 6.5,
-    [warm, { kind: 'work', label: '3 × 1 km à 5:10', min: 16, pace: PACES.course, reps: 3, recovery: '2 min' }, { kind: 'work', label: '4 accélérations', min: 2, pace: PACES.rapide }, cool(5)]),
+  run('2027-01-05', '3 × 1 km à allure course', '3 × 1 km à 5:25 puis 4 accélérations', 6.5,
+    [warm, { kind: 'work', label: '3 × 1 km à 5:25', min: 16, pace: PACES.course, reps: 3, recovery: '2 min' }, { kind: 'work', label: '4 accélérations', min: 2, pace: PACES.rapide }, cool(5)]),
   run('2027-01-07', 'Footing d’activation', '20 min facile + 4 accélérations, pas de renfo jambes', 4,
     [{ kind: 'easy', label: '20 min EF', min: 20, pace: PACES.ef }, { kind: 'work', label: '4 accélérations', min: 2, pace: PACES.rapide }]),
-  run('2027-01-09', 'Défi de la colline · 8 km', 'Objectif 41:20 (5:10/km). 1ᵉʳ km à 5:15–5:20, côtes à l’effort, accélère sur les 2 derniers km.', 8,
-    [{ kind: 'warm', label: 'Échauffement 10 min', min: 10, pace: PACES.ef }, { kind: 'race', label: '8 km à 5:10', min: 41, pace: PACES.course }], { race: true }),
+  run('2027-01-09', 'Défi de la colline · 8 km', 'Course fun : objectif 43:30 (≈ 5:25/km). 1ᵉʳ km à 5:35, côtes à l’effort sans regarder la montre, accélère sur les 2 derniers km si tu as encore des jambes. Bonus : moins de 42:00.', 8,
+    [{ kind: 'warm', label: 'Échauffement 10 min', min: 10, pace: PACES.ef }, { kind: 'race', label: '8 km à 5:25', min: 44, pace: PACES.course }], { race: true }),
 ];
 
 // ───────── Dates ─────────
