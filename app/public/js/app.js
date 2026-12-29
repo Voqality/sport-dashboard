@@ -13,9 +13,11 @@ import {
 } from './stats.js';
 import { bodyLoad, topMuscles, infoFor, levelOf, LEVELS, MUSCLES, ORGANS, JOINTS, BODY_CREDIT } from './body.js';
 import { EQUIPMENT, DEFAULT_OWNED, gearName, gearFor, renfoExtras, ALTERNATIVES, MAIN_GEAR } from './equipment.js';
+import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies } from './trophies.js';
+import { badgeSvg, TIER_NAMES, TIER_COLORS } from './badge.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -47,6 +49,8 @@ async function load() {
   ]);
   S.moves ??= {}; S.whey ??= []; S.settings ??= {};
   S.equipment = (await db.get('equipment')) ?? DEFAULT_OWNED;
+  S.trophySeen = (await db.get('trophySeen')) ?? null;
+  S.trophySeenLoaded = true;
   setVma(S.settings.vma ?? VMA_DEFAULT);
   [S.mealPlan, S.shopChecked, S.shopExtra] = await Promise.all([db.get('mealPlan'), db.get('shopChecked'), db.get('shopExtra')]);
   S.mealPlan ??= {}; S.shopChecked ??= []; S.shopExtra ??= [];
@@ -67,6 +71,8 @@ const I = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', 20),
   back: svg('<path d="M15 5l-7 7 7 7"/>', 22, 'stroke-width="1.9"'),
   next: svg('<path d="M9 5l7 7-7 7"/>', 18, 'stroke-width="2"'),
+  trophy: svg('<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>', 20),
+  share: svg('<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>', 20, 'stroke-width="2"'),
   check: svg('<path d="M5 12l5 5 9-10"/>', 14, 'stroke-width="3"'),
   body: svg('<circle cx="12" cy="4.5" r="2"/><path d="M12 7v7M8 9.5l4-1.5 4 1.5M9 21l3-7 3 7"/>', 22, 'stroke-width="1.8"'),
   play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
@@ -261,6 +267,7 @@ function viewToday() {
   const nxt = nextSession(t, S.moves);
   if (nxt) rows.push(rowSession(nxt, capital(daysBetween(t, nxt.date) === 1 ? 'demain' : formatDay(nxt.date, { short: true }))));
   for (const r of countdownRaces(t)) rows.push(countdownRow(r, t));
+  rows.push(trophyRow());
   rows.push(`<a class="item" href="#/ajout-course"><span class="dot run" style="border-radius:50%"></span><span class="grow"><span>Ajouter une course</span><span class="tiny muted">Une sortie qui n’est pas sur Strava</span></span>${I.next}</a>`);
 
   return `
@@ -423,6 +430,170 @@ function showBodyPanel(info) {
   const load = bodyLoad(S.bodySession);
   panel.innerHTML = info ? bodyFiche(info, load) : bodySummary(S.bodySession, load);
   if (info) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ───────── Trophées et badges ─────────
+
+function trophyCtx() {
+  return {
+    activities: S.activities, workouts: S.workouts, sessions: sessionsWithMoves(S.moves),
+    doneFor, runFor, vmaHistory: S.settings.vmaHistory ?? [], today: today(),
+  };
+}
+
+const fmtDateLong = (d) => capital(formatDay(d, { withDow: false })) + ` ${d.slice(0, 4)}`;
+
+function trophyRow() {
+  const n = S.trophies?.size ?? 0;
+  return `<a class="item" href="#/trophees"><span class="gold-c" style="display:inline-flex">${I.trophy}</span><span class="grow"><span>Mes trophées</span><span class="tiny muted">${n ? `${n} débloqué${n > 1 ? 's' : ''} sur ${TROPHIES.length}` : `${TROPHIES.length} trophées à gagner`}</span></span>${I.next}</a>`;
+}
+
+function viewTrophees(filter = 'tous') {
+  const won = S.trophies ?? new Map();
+  const list = TROPHIES.filter(t => filter === 'tous' || t.cat === filter);
+  const sorted = [...list.filter(t => won.has(t.id)), ...list.filter(t => !won.has(t.id))];
+  const chips = [{ id: 'tous', label: 'Tous' }, ...CATEGORIES.filter(c => c.id !== 'premieres'), { id: 'premieres', label: 'Premières' }];
+  return `
+    <div class="screen trophy-screen">
+      <div class="row-between" style="align-items:flex-end">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <span class="eyebrow">Mes trophées</span>
+          <h1 class="title" style="font-size:46px;line-height:.9">Vitrine</h1>
+        </div>
+        <a class="icon-btn" href="#/profil" aria-label="Profil">${I.user}</a>
+      </div>
+      <div class="trophy-chips">${chips.map(c => `<a class="tchip ${c.id === filter ? 'on' : ''}" href="#/trophees/${c.id}">${esc(c.label)}</a>`).join('')}</div>
+      <div class="trophy-grid">
+        ${sorted.map(t => {
+          const w = won.get(t.id);
+          return `<a class="tcard ${w ? '' : 'locked'}" href="#/trophee/${t.id}">
+            ${badgeSvg(t, { size: 84, locked: !w })}
+            <span class="tname">${esc(t.name)}</span>
+            <span class="tsub">${w ? 'Débloqué' : esc(t.short)}</span>
+          </a>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function viewTrophee(id, mode) {
+  const t = trophyById(id);
+  if (!t) return viewNotFound();
+  const w = S.trophies?.get(id);
+  const isNew = mode === 'nouveau' && w;
+  if (isNew && !S.trophySeen.includes(id)) { S.trophySeen = [...S.trophySeen, id]; db.set('trophySeen', S.trophySeen); }
+  const next = t.next && trophyById(t.next);
+  const eyebrow = w ? (isNew ? 'Trophée débloqué' : `Débloqué · ${esc(formatDay(w.date, { short: true }))}`) : 'À débloquer';
+  const text = w
+    ? `${esc(t.cond)} ${w.date === today() ? 'Débloqué aujourd’hui.' : `Débloqué le ${esc(fmtDateLong(w.date))}.`}`
+    : esc(t.cond);
+  const fx = w ? `
+      <svg class="rays" viewBox="0 0 400 400" width="560" height="560" aria-hidden="true"><g fill="#f5c451" fill-opacity=".14">${Array.from({ length: 18 }, (_, i) => `<path d="M200 200L192 0H208Z" transform="rotate(${i * 20} 200 200)"/>`).join('')}</g></svg>
+      <svg class="confetti" viewBox="0 0 390 300" width="390" height="300" aria-hidden="true"><rect x="52" y="60" width="10" height="4" rx="2" fill="#2dd4e8" transform="rotate(30 57 62)"/><rect x="320" y="90" width="12" height="4" rx="2" fill="#f5c451" transform="rotate(-25 326 92)"/><rect x="300" y="210" width="9" height="4" rx="2" fill="#ff6b35" transform="rotate(50 304 212)"/><rect x="70" y="230" width="11" height="4" rx="2" fill="#f5c451" transform="rotate(-40 75 232)"/><circle cx="96" cy="130" r="3" fill="#eef2f8"/><circle cx="290" cy="150" r="2.5" fill="#2dd4e8"/><circle cx="330" cy="40" r="2" fill="#eef2f8"/><circle cx="40" cy="170" r="2" fill="#ff6b35"/></svg>` : '';
+  return `
+    <div class="screen no-nav unlock ${w ? 'won' : 'not-won'}">
+      ${fx}
+      ${isNew ? '' : `<a class="back unlock-back" href="#/trophees" aria-label="Retour à la vitrine">${I.back}</a>`}
+      <span class="unlock-eyebrow ${w ? '' : 'muted'}">${eyebrow}</span>
+      <div class="${isNew ? 'medal-in' : ''} unlock-medal">${badgeSvg(t, { size: 236, locked: !w })}</div>
+      <h1 class="unlock-title">${esc(t.name)}</h1>
+      <p class="unlock-text">${text}</p>
+      ${w?.detail ? `<span class="num unlock-detail">${esc(w.detail)}</span>` : ''}
+      <div class="unlock-pill"><span class="tier" style="border-color:${TIER_COLORS[t.tier]};color:${TIER_COLORS[t.tier]}">${TIER_NAMES[t.tier]}</span>${next ? `<span>Prochain palier : <b>${esc(next.name)}</b></span>` : `<span>${esc(t.short)}</span>`}</div>
+      <div class="unlock-actions">
+        ${w ? `<button type="button" class="btn-gold" data-action="trophy-share" data-id="${t.id}">${I.share} Partager en story</button>` : ''}
+        <a class="btn-ghost" href="#/trophees">Voir ma vitrine</a>
+      </div>
+    </div>`;
+}
+
+/** Nouveaux trophées : au premier lancement on les note sans fête ; ensuite, écran de déblocage. */
+function checkNewTrophies() {
+  if (!S.trophies || !S.trophySeenLoaded) return false;
+  if (S.trophySeen === null) {
+    S.trophySeen = [...S.trophies.keys()];
+    db.set('trophySeen', S.trophySeen);
+    if (S.trophySeen.length) toast(`${S.trophySeen.length} trophée${S.trophySeen.length > 1 ? 's' : ''} déjà gagné${S.trophySeen.length > 1 ? 's' : ''} : va voir ta vitrine !`, 4000);
+    return false;
+  }
+  const fresh = newTrophies(S.trophies, S.trophySeen);
+  if (!fresh.length) return false;
+  location.hash = `#/trophee/${fresh[0]}/nouveau`;
+  return true;
+}
+
+// Image en story (1080 × 1920) : fond, trophée, textes.
+let storyFont = null;
+async function badgeFontFace() {
+  if (storyFont !== null) return storyFont;
+  try {
+    const css = await (await fetch('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&display=swap')).text();
+    const blocks = css.split('@font-face').slice(1).filter(b => /U\+0000-00FF/.test(b));
+    const faces = await Promise.all(blocks.map(async (b) => {
+      const url = /url\((https:[^)]+)\)/.exec(b)?.[1];
+      const weight = /font-weight:\s*(\d+)/.exec(b)?.[1];
+      if (!url) return '';
+      const buf = await (await fetch(url)).arrayBuffer();
+      let bin = '';
+      new Uint8Array(buf).forEach((c) => { bin += String.fromCharCode(c); });
+      return `@font-face{font-family:'Barlow Condensed';font-weight:${weight};src:url(data:font/woff2;base64,${btoa(bin)}) format('woff2');}`;
+    }));
+    storyFont = faces.join('');
+  } catch { storyFont = ''; }
+  return storyFont;
+}
+
+async function trophyStory(t, w) {
+  const W = 1080, H = 1920;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const bg = g.createRadialGradient(W / 2, 700, 40, W / 2, 700, 1100);
+  bg.addColorStop(0, '#3a2a08'); bg.addColorStop(0.45, '#140f05'); bg.addColorStop(0.8, '#06080d');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.save(); g.translate(W / 2, 700); g.fillStyle = 'rgba(245,196,81,.10)';
+  for (let i = 0; i < 18; i++) { g.rotate(Math.PI / 9); g.beginPath(); g.moveTo(0, 0); g.lineTo(-22, -900); g.lineTo(22, -900); g.fill(); }
+  g.restore();
+  const svg = badgeSvg(t, { size: 620, fontFace: await badgeFontFace() });
+  const img = new Image();
+  await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+  g.drawImage(img, (W - 620) / 2, 330, 620, 775);
+  await document.fonts.load('800 140px "Barlow Condensed"').catch(() => {});
+  g.textAlign = 'center';
+  g.fillStyle = '#f5c451'; g.font = '700 40px "DM Sans", sans-serif';
+  g.fillText('TROPHÉE DÉBLOQUÉ', W / 2, 250);
+  g.fillStyle = '#eef2f8'; g.font = '800 150px "Barlow Condensed", "Arial Narrow", sans-serif';
+  g.fillText(t.name.toUpperCase(), W / 2, 1290, W - 120);
+  g.fillStyle = '#c9d3e3'; g.font = '500 44px "DM Sans", sans-serif';
+  g.fillText(w.detail || t.cond, W / 2, 1380, W - 160);
+  g.fillStyle = '#8b98ad'; g.font = '500 38px "DM Sans", sans-serif';
+  g.fillText(fmtDateLong(w.date), W / 2, 1450);
+  g.fillStyle = TIER_COLORS[t.tier]; g.font = '700 34px "DM Sans", sans-serif';
+  g.fillText(TIER_NAMES[t.tier].toUpperCase(), W / 2, 1540);
+  g.fillStyle = '#eef2f8'; g.font = '800 64px "Barlow Condensed", sans-serif';
+  g.fillText('HYBRID', W / 2, 1780);
+  return new Promise((ok) => c.toBlob(ok, 'image/png'));
+}
+
+async function shareTrophy(id) {
+  const t = trophyById(id);
+  const w = S.trophies?.get(id);
+  if (!t || !w) return;
+  toast('Création de l’image…');
+  try {
+    const blob = await trophyStory(t, w);
+    const file = new File([blob], `trophee-${t.id}.png`, { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: t.name });
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Image enregistrée');
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError') toast('Impossible de créer l’image');
+  }
 }
 
 // ───────── Écran : Plan ─────────
@@ -704,6 +875,7 @@ function viewPerfs() {
           <button type="button" data-action="perf-tab" data-tab="muscu" aria-pressed="${!course}" ${!course ? 'style="background:var(--lift);color:#1a0802"' : ''}>Renfo</button>
         </div>
       </header>
+      <section class="list bordered">${trophyRow()}</section>
       ${body}
     </div>`;
 }
@@ -1110,7 +1282,9 @@ function navHtml(active) {
 
 async function render() {
   S.runMap = assignRuns(sessionsWithMoves(S.moves), S.activities);
-  const [route, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  S.trophies = evaluateTrophies(trophyCtx());
+  const [route, arg, arg2] = location.hash.replace(/^#\/?/, '').split('/');
+  if ((route === '' || route === undefined) && checkNewTrophies()) return;
   let html;
   let nav = null;
   switch (route) {
@@ -1125,6 +1299,8 @@ async function render() {
     }
     case 'fin': html = viewFin(arg); break;
     case 'corps': html = viewCorps(arg); break;
+    case 'trophees': html = viewTrophees(arg); nav = 'perfs'; break;
+    case 'trophee': html = viewTrophee(arg, arg2); break;
     case 'perfs': html = viewPerfs(); nav = 'perfs'; break;
     case 'coach': html = viewCoach(); nav = 'coach'; break;
     case 'nutrition': html = viewNutrition(); nav = 'nutrition'; break;
@@ -1239,6 +1415,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'body-close': body3dModule?.selectKey(null); showBodyPanel(null); break;
     case 'body-side': body3dModule?.viewSide(el.dataset.side); break;
+    case 'trophy-share': shareTrophy(el.dataset.id); break;
 
     case 'strava-connect': await strava.connect(); break;
     case 'strava-sync': runSync(true); render(); break;
@@ -1423,6 +1600,7 @@ document.addEventListener('change', async (e) => {
     const v = Number(el.value.replace(',', '.'));
     if (Number.isFinite(v) && v >= 8 && v <= 25) {
       S.settings.vma = Math.round(v * 10) / 10;
+      S.settings.vmaHistory = [...(S.settings.vmaHistory ?? []).filter(h => h.date !== today()), { date: today(), vma: S.settings.vma }];
       setVma(S.settings.vma);
       await db.set('settings', S.settings);
       toast(`VMA ${String(S.settings.vma).replace('.', ',')} km/h : allures recalculées`);

@@ -351,3 +351,46 @@ test('équipement : à prévoir selon la séance et le matériel', () => {
   assert.equal(renfoExtras(DEFAULT_OWNED).warmup.length, 2);
   assert.equal(renfoExtras([]).bonus, '');
 });
+
+// ───────── Trophées ─────────
+import { TROPHIES, evaluateTrophies, newTrophies } from '../public/js/trophies.js';
+import { badgeSvg } from '../public/js/badge.js';
+
+test('trophées : catalogue de 36, dessin SVG valide', () => {
+  assert.equal(TROPHIES.length, 36);
+  assert.equal(new Set(TROPHIES.map(t => t.id)).size, 36);
+  for (const t of TROPHIES) {
+    const svg = badgeSvg(t);
+    assert.match(svg, /^<svg[\s\S]*<\/svg>$/);
+    assert.ok(svg.includes(t.big));
+    if (t.next) assert.ok(TROPHIES.find(x => x.id === t.next), t.next);
+  }
+  assert.ok(badgeSvg(TROPHIES[0], { locked: true }).includes('à débloquer'));
+});
+
+test('trophées : déblocage à partir des sorties, des courses et du renfo', () => {
+  const sessions = allSessions();
+  const acts = [
+    run('a', '2026-11-20', 5.1, 27),
+    run('b', '2026-12-06', 8.2, 44),
+    run('defi', '2027-01-09', 8.05, 43),
+    run('cholet', '2027-10-31', 10.1, 49.5),
+  ];
+  const runMap = new Map([['run-2027-01-09', acts[2]], ['run-2027-10-31', acts[3]]]);
+  const ctx = {
+    activities: acts, workouts: [], sessions, today: '2027-11-02', vmaHistory: [{ date: '2027-01-26', vma: 13.4 }],
+    runFor: (s) => runMap.get(s.id) ?? null, doneFor: (s) => runMap.has(s.id),
+  };
+  const won = evaluateTrophies(ctx);
+  assert.equal(won.get('first-5').date, '2026-11-20');
+  assert.equal(won.get('first-8').date, '2026-12-06');
+  assert.equal(won.get('first-10').date, '2027-10-31');
+  assert.ok(!won.has('first-14'));
+  assert.ok(won.has('fin-defi') && won.has('sub-defi')); // 43:00 < 43:30
+  assert.ok(won.has('fin-cholet') && won.has('sub-50') && !won.has('sub-48'));
+  assert.equal(won.get('pr-vma').detail, '13,4 km/h');
+  assert.ok(!won.has('km-50'));
+  assert.ok(!won.has('saison')); // pas 80 % des séances
+  assert.equal(newTrophies(won, ['first-5'])[0], 'first-8'); // du plus ancien au plus récent
+  assert.equal(newTrophies(won, [...won.keys()]).length, 0);
+});
