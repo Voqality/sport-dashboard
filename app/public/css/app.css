@@ -232,3 +232,28 @@ a { color: var(--run); }
 .dot.hyrox { background: var(--gold); }
 .tag.foot { color: var(--other); }
 .tag.hyrox { color: var(--gold); }
+
+/* ───── Corps 3D ───── */
+.body-teaser { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid var(--border); background: linear-gradient(135deg, #141a26, #0f141d); color: var(--fg); text-decoration: none; }
+.body-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--lift-soft); color: var(--lift); flex: none; }
+.body-screen { gap: 12px; }
+.seg-ctl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.seg-ctl button { min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 13px/1.1 var(--body); padding: 4px 6px; }
+.seg-ctl button[aria-selected="true"] { background: var(--fg); color: var(--bg); }
+.body-stage { position: relative; border-radius: 20px; overflow: hidden; border: 1px solid var(--border); background: radial-gradient(90% 70% at 50% 40%, #182033 0%, #0a0d14 70%); }
+.body3d { height: min(58vh, 520px); width: 100%; }
+.body-loading { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border-strong); border-top-color: var(--lift); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.body-sides { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
+.body-sides .chip { background: rgba(14, 19, 28, 0.8); backdrop-filter: blur(6px); }
+.body-panel { gap: 10px; }
+.chip.lvl, .pill.lvl { border-width: 1px; border-style: solid; }
+.lvl.l3 { background: #3a1306; border-color: #ff4d1a; color: #ffb08f; }
+.lvl.l2 { background: #2e1608; border-color: #b8572a; color: #ffb48a; }
+.lvl.l1 { background: #241a12; border-color: #6b4a33; color: #ffd6bd; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.legend i.l3 { background: #ff4d1a; } .legend i.l2 { background: #ff8c55; } .legend i.l1 { background: #ffc29e; } .legend i.l0 { background: #4a5468; }
+.fiche-row { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line); }

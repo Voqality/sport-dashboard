@@ -1,0 +1,6 @@
+anatomie.glb — modèle du corps humain (homme)
+
+Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0).
+Modified by open-anatomy-3d (https://github.com/MervinR07/open-anatomy-3d), CC BY 4.0.
+Used unchanged in HYBRID (file renamed); colours, layers and labels are applied by the app.
+Licence: https://creativecommons.org/licenses/by/4.0/

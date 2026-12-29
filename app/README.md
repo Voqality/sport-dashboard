@@ -6,6 +6,7 @@ Application installable sur téléphone (PWA), servie gratuitement par ton Worke
 - **Aujourd'hui** : la séance du jour (plan « Défi de la colline » jusqu'au 9 janvier, puis saison 2027 jusqu'au 10 km de Cholet le 31 octobre), cochée automatiquement quand Strava reçoit ta sortie, et les comptes à rebours HYROX et 10 km de Cholet.
 - **Plan** : les 7 semaines jusqu'au 9 janvier, avec la possibilité de déplacer une séance.
 - **Séance renfo** (maison : sac lesté, sac de sable, 2 bidons ; spécial HYROX à partir d'avril) : saisie série par série (reps, pas, mètres), ressenti Facile / Correct / Dur, charge ajustée automatiquement, minuteur de repos, records.
+- **Corps 3D** : sur chaque séance (course, renfo, foot, HYROX), un corps anatomique en 3D qu'on fait tourner au doigt : les muscles qui travaillent s'allument (principal / secondaire / léger), le cœur bat plus ou moins vite selon l'intensité, les poumons respirent, les articulations et tendons sollicités clignotent. Touche une zone pour sa fiche (rôle, conseil, étirement, à surveiller). Le modèle (7 Mo) se télécharge à la première ouverture puis reste sur le téléphone.
 - **VMA** (Profil) : après chaque test (janvier, avril, août), entre ta nouvelle VMA, toutes les allures de la saison sont recalculées.
 - **Perfs** : km par semaine, records, chrono prédit sur 8 km comparé à ton objectif (41:20).
 - **Nutrition** : suivi de la créatine (jours de suite), de la whey et de ta cible de protéines.
@@ -94,3 +95,8 @@ Dans **Profil**, touche **Sauvegarder** chaque semaine, puis enregistre le fichi
 npm.cmd test          # 9 tests
 npx.cmd wrangler dev  # app en local sur http://localhost:8787
 ```
+
+## Crédits
+
+- Modèle anatomique : BodyParts3D © The Database Center for Life Science (CC BY 4.0), adapté par [open-anatomy-3d](https://github.com/MervinR07/open-anatomy-3d) (CC BY 4.0). Voir `public/models/ATTRIBUTION.txt`.
+- Moteur 3D : [three.js](https://threejs.org) (licence MIT), version 0.169, copié dans `public/vendor/three/`.

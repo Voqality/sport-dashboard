@@ -11,9 +11,10 @@ import {
   fmtPace, fmtDuration, fmtKm, fmtKg, paceOf, isRun, activityDay, matchWorkout, assignRuns,
   suggestLoad, nextSetLoad, liftRecords, newRecords, setLabel, weeklyKm, runRecords, predictRace,
 } from './stats.js';
+import { bodyLoad, topMuscles, infoFor, levelOf, LEVELS, MUSCLES, ORGANS, JOINTS, BODY_CREDIT } from './body.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -28,6 +29,8 @@ const S = {
   syncing: false,
   perfTab: 'course',
   seance: null, // séance de renfo en cours d'affichage
+  bodyLayer: 'muscles', // couche affichée sur l'écran du corps 3D
+  bodySession: null,
   mealPlan: {}, // { recetteId: portions }
   shopChecked: [],
   shopExtra: [],
@@ -63,6 +66,7 @@ const I = {
   back: svg('<path d="M15 5l-7 7 7 7"/>', 22, 'stroke-width="1.9"'),
   next: svg('<path d="M9 5l7 7-7 7"/>', 18, 'stroke-width="2"'),
   check: svg('<path d="M5 12l5 5 9-10"/>', 14, 'stroke-width="3"'),
+  body: svg('<circle cx="12" cy="4.5" r="2"/><path d="M12 7v7M8 9.5l4-1.5 4 1.5M9 21l3-7 3 7"/>', 22, 'stroke-width="1.8"'),
   play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 20, 'stroke-width="1.9"'),
   flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', 16, 'stroke-width="2"'),
@@ -180,6 +184,7 @@ function sessionCard(session) {
         ${done ? `<span class="pill ok">${I.check} Fait</span>` : ''}
       </div>
       ${body}
+      ${bodyTeaser(session)}
     </section>`;
 }
 
@@ -303,6 +308,106 @@ function viewDetail(id) {
         <span class="tiny muted">Garde au moins un jour entre deux séances intenses, et pas de renfo jambes la veille d'une séance de qualité.</span>
       </section>`}
     </div>`;
+}
+
+// ───────── Écran : le corps en 3D (ce que la séance fait travailler) ─────────
+
+const LAYERS = [
+  { id: 'muscles', label: 'Muscles' },
+  { id: 'organs', label: 'Cœur · poumons' },
+  { id: 'joints', label: 'Tendons · articulations' },
+];
+const LEVEL_CLASS = { 3: 'l3', 2: 'l2', 1: 'l1' };
+
+function bodyTeaser(session) {
+  const load = bodyLoad(session);
+  if (!load) return '';
+  const top = topMuscles(load, 4);
+  return `<a class="body-teaser" href="#/corps/${esc(session.id)}">
+      <span class="body-ico" aria-hidden="true">${I.body}</span>
+      <span class="grow" style="display:flex;flex-direction:column;gap:4px;min-width:0">
+        <span style="font-weight:700">Voir le corps en 3D</span>
+        <span class="tiny muted">${top.map(m => esc(m.name)).join(' · ')}${load.organs?.heart ? ` · cœur ${['', 'calme', 'soutenu', 'à fond'][load.organs.heart]}` : ''}</span>
+      </span>${I.next}</a>`;
+}
+
+function structureList(load, layer) {
+  const part = { muscles: 'muscles', organs: 'organs', joints: 'joints' }[layer];
+  const names = { muscles: MUSCLES, organs: ORGANS, joints: JOINTS }[layer];
+  let entries = Object.entries(load[part] ?? {});
+  if (layer === 'organs' && load.muscles?.diaphragm) entries.push(['diaphragm', load.muscles.diaphragm]);
+  entries = entries.filter(([k]) => (names[k] || MUSCLES[k])).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return '<span class="small muted">Rien de particulier sur cette couche pour cette séance.</span>';
+  return `<div class="chips">${entries.map(([k, v]) => `<button type="button" class="chip lvl ${LEVEL_CLASS[v]}" data-action="body-pick" data-key="${k}">${esc((names[k] ?? MUSCLES[k]).name)}</button>`).join('')}</div>`;
+}
+
+function bodySummary(session, load) {
+  return `
+    <span class="tag ${sportTag(session)}">${esc(load.label)}</span>
+    <span class="small" style="color:var(--fg-2)">${esc(load.why)}</span>
+    ${structureList(load, S.bodyLayer)}
+    <div class="legend tiny muted"><span><i class="l3"></i>Principal</span><span><i class="l2"></i>Secondaire</span><span><i class="l1"></i>Léger</span><span><i class="l0"></i>Peu sollicité</span></div>
+    <span class="tiny muted">Touche une zone du corps ou un nom pour ouvrir sa fiche. Fais tourner avec le doigt, pince pour zoomer.</span>`;
+}
+
+function bodyFiche(info, load) {
+  const lvl = levelOf(load, info);
+  const levelTxt = lvl ? `<span class="pill lvl ${LEVEL_CLASS[lvl]}">${LEVELS[lvl]} dans cette séance</span>` : '<span class="pill">Peu sollicité dans cette séance</span>';
+  const row = (title, txt) => (txt ? `<div class="fiche-row"><span class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">${title}</span><span class="small">${esc(txt)}</span></div>` : '');
+  return `
+    <div class="row-between" style="align-items:center"><h2 class="h2" style="margin:0">${esc(info.name)}</h2><button type="button" class="link-btn" data-action="body-close">Fermer</button></div>
+    ${levelTxt}
+    ${row('Rôle', info.role)}
+    ${info.kind === 'organ' ? row('Pendant cette séance', info.levels[Math.max(1, lvl)]) : ''}
+    ${row('Conseil', info.tip)}
+    ${row('Étirement', info.stretch)}
+    ${row('À surveiller', info.watch)}`;
+}
+
+function viewCorps(id) {
+  const s = sessionsWithMoves(S.moves).find(x => x.id === id);
+  const load = s && bodyLoad(s);
+  if (!load) return viewNotFound();
+  S.bodySession = s;
+  const back = s.sport === 'muscu' ? `#/seance/${s.id}` : `#/detail/${s.id}`;
+  return `
+    <div class="screen no-nav body-screen">
+      <header class="top"><a class="back" href="${back}" aria-label="Retour">${I.back}</a><div style="display:flex;flex-direction:column;align-items:center;min-width:0"><span class="eyebrow">${esc(capital(formatDay(s.date, { short: true })))}</span><span style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw">${esc(s.title)}</span></div><span style="width:44px"></span></header>
+      <div class="seg-ctl" role="tablist">${LAYERS.map(l => `<button type="button" role="tab" data-action="body-layer" data-layer="${l.id}" aria-selected="${S.bodyLayer === l.id}">${l.label}</button>`).join('')}</div>
+      <div class="body-stage">
+        <div id="body3d" class="body3d"><div class="body-loading"><span class="spinner"></span><span class="small muted" id="body-progress">Chargement du corps 3D…</span></div></div>
+        <div class="body-sides"><button type="button" class="chip" data-action="body-side" data-side="front">Face</button><button type="button" class="chip" data-action="body-side" data-side="back">Dos</button></div>
+      </div>
+      <section class="card body-panel" id="body-panel">${bodySummary(s, load)}</section>
+      <span class="tiny muted" style="text-align:center">${esc(BODY_CREDIT)}</span>
+    </div>`;
+}
+
+let body3dModule = null;
+async function mountCorps() {
+  const box = document.getElementById('body3d');
+  if (!box || !S.bodySession) return;
+  try {
+    body3dModule ??= await import('./body3d.js');
+    if (!body3dModule.webglAvailable()) throw new Error('webgl');
+    const load = bodyLoad(S.bodySession);
+    await body3dModule.mountBody(box, load, {
+      layer: S.bodyLayer,
+      onProgress: (p) => { const el = document.getElementById('body-progress'); if (el) el.textContent = `Chargement du corps 3D… ${Math.round(p * 100)} %`; },
+      onPick: (info) => showBodyPanel(info),
+    });
+  } catch (err) {
+    console.error(err);
+    box.innerHTML = `<div class="body-loading"><span class="small muted">${err.message === 'webgl' ? 'La 3D n’est pas disponible sur cet appareil.' : 'Impossible de charger le corps 3D. Il faut une connexion la première fois.'}</span></div>`;
+  }
+}
+
+function showBodyPanel(info) {
+  const panel = document.getElementById('body-panel');
+  if (!panel || !S.bodySession) return;
+  const load = bodyLoad(S.bodySession);
+  panel.innerHTML = info ? bodyFiche(info, load) : bodySummary(S.bodySession, load);
+  if (info) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // ───────── Écran : Plan ─────────
@@ -997,6 +1102,7 @@ async function render() {
       break;
     }
     case 'fin': html = viewFin(arg); break;
+    case 'corps': html = viewCorps(arg); break;
     case 'perfs': html = viewPerfs(); nav = 'perfs'; break;
     case 'coach': html = viewCoach(); nav = 'coach'; break;
     case 'nutrition': html = viewNutrition(); nav = 'nutrition'; break;
@@ -1013,6 +1119,7 @@ async function render() {
   render.lastHash = location.hash;
   navEl.hidden = !nav;
   if (nav) navEl.innerHTML = navHtml(nav);
+  if (route === 'corps') mountCorps();
   tick();
 }
 
@@ -1088,6 +1195,21 @@ document.addEventListener('click', async (e) => {
 
   switch (a) {
     case 'perf-tab': S.perfTab = el.dataset.tab; render(); break;
+
+    case 'body-layer': {
+      S.bodyLayer = el.dataset.layer;
+      document.querySelectorAll('[data-action="body-layer"]').forEach(b => b.setAttribute('aria-selected', String(b === el)));
+      body3dModule?.setLayer(S.bodyLayer);
+      showBodyPanel(null);
+      break;
+    }
+    case 'body-pick': {
+      const info = infoFor(el.dataset.key);
+      if (info) { body3dModule?.selectKey(info.key); showBodyPanel(info); }
+      break;
+    }
+    case 'body-close': body3dModule?.selectKey(null); showBodyPanel(null); break;
+    case 'body-side': body3dModule?.viewSide(el.dataset.side); break;
 
     case 'strava-connect': await strava.connect(); break;
     case 'strava-sync': runSync(true); render(); break;

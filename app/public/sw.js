@@ -1,5 +1,5 @@
 // Service worker : l'app s'ouvre et fonctionne sans réseau (à la salle, en mode avion).
-const VERSION = 'hybrid-v2.1.0';
+const VERSION = 'hybrid-v2.2.0';
 const SHELL = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const SHELL = [
   '/js/db.js',
   '/js/plan.js',
   '/js/season2027.js',
+  '/js/body.js',
   '/js/recipes.js',
   '/js/stats.js',
   '/js/strava.js',
@@ -24,7 +25,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION && !k.startsWith('fonts')).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION && !k.startsWith('fonts') && !k.startsWith('anatomie')).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -50,6 +51,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin !== location.origin) return;
+
+  // Corps 3D (modèle de 7 Mo et moteur 3D) : téléchargés une seule fois, gardés d'une version à l'autre.
+  if (url.pathname.startsWith('/models/') || url.pathname.startsWith('/vendor/')) {
+    event.respondWith(caches.open('anatomie-v1').then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
 
   // Pages : le réseau d'abord (pour recevoir les mises à jour), le cache si hors-ligne.
   if (req.mode === 'navigate') {

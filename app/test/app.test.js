@@ -303,3 +303,36 @@ test('saison : allures calées sur la VMA et recalées après un test', () => {
   const km = (n) => weekOf(n).filter(s => s.sport === 'run' && !s.optional).reduce((a, s) => a + s.estKm, 0);
   assert.ok(km(4) < km(3) && km(8) < km(7) && km(16) < km(15) && km(28) < km(27));
 });
+
+// ───────── Corps 3D ─────────
+import { bodyLoad, runKind, infoFor, levelOf, MUSCLES, PROFILES, EXERCISES } from '../public/js/body.js';
+
+test('corps : chaque séance a sa charge (muscles, cœur, articulations)', () => {
+  for (const s of allSessions()) {
+    const load = bodyLoad(s);
+    assert.ok(load, `${s.id} sans charge`);
+    assert.ok(Object.keys(load.muscles).length > 0, s.id);
+    for (const k of Object.keys(load.muscles)) assert.ok(MUSCLES[k], `muscle inconnu ${k}`);
+  }
+  const at = (id) => allSessions().find(s => s.id === id);
+  assert.equal(runKind(at('run-2027-03-02')), 'vma'); // 10 × 30/30
+  assert.equal(runKind(at('run-2027-02-23')), 'seuil');
+  assert.equal(runKind(at('run-2027-01-27')), 'long');
+  assert.equal(runKind(at('run-2027-03-14')), 'race');
+  assert.equal(bodyLoad(at('run-2027-03-02')).organs.heart, 3);
+  assert.equal(bodyLoad(at('run-2027-01-30')).organs.heart, 1); // footing facile
+  assert.equal(bodyLoad(at('foot-2027-01-29')).muscles.adductors, 3);
+  const renfo = bodyLoad(at('muscu-2027-01-28'));
+  assert.equal(renfo.muscles.forearm_muscles, 3); // farmer carry
+  assert.equal(renfo.joints.patellar, 3); // burpees sautés
+});
+
+test('corps : fiches des structures du modèle 3D', () => {
+  assert.equal(infoFor('quadriceps_l').name, 'Quadriceps');
+  assert.equal(infoFor('lung_r').key, 'lungs');
+  assert.equal(infoFor('heart').kind, 'organ');
+  assert.equal(infoFor('achilles_r').name, 'Tendon d’Achille');
+  assert.equal(infoFor('liver'), null);
+  assert.equal(levelOf(PROFILES.vma, infoFor('hamstrings_l')), 3);
+  for (const e of Object.values(EXERCISES)) for (const k of Object.keys(e.muscles)) assert.ok(MUSCLES[k], k);
+});
