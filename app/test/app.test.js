@@ -336,3 +336,18 @@ test('corps : fiches des structures du modèle 3D', () => {
   assert.equal(levelOf(PROFILES.vma, infoFor('hamstrings_l')), 3);
   for (const e of Object.values(EXERCISES)) for (const k of Object.keys(e.muscles)) assert.ok(MUSCLES[k], k);
 });
+
+// ───────── Équipement ─────────
+import { gearFor, renfoExtras, DEFAULT_OWNED } from '../public/js/equipment.js';
+
+test('équipement : à prévoir selon la séance et le matériel', () => {
+  const at = (id) => allSessions().find(s => s.id === id);
+  assert.deepEqual(gearFor(at('muscu-2027-01-28'), DEFAULT_OWNED), ['corde', 'elastiques', 'sac-leste', 'sac-sable', 'bidons', 'roulette']);
+  // Sans sac lesté : le gilet lesté le remplace
+  assert.ok(gearFor(at('muscu-2027-01-28'), DEFAULT_OWNED.filter(x => x !== 'sac-leste')).includes('gilet-leste'));
+  assert.ok(gearFor(at('run-2027-07-04'), DEFAULT_OWNED).includes('gilet-hydratation')); // sortie longue d'été
+  assert.deepEqual(gearFor(at('run-2027-01-30'), DEFAULT_OWNED), ['montre']); // footing facile
+  assert.deepEqual(gearFor(at('run-2027-01-30'), []), []);
+  assert.equal(renfoExtras(DEFAULT_OWNED).warmup.length, 2);
+  assert.equal(renfoExtras([]).bonus, '');
+});

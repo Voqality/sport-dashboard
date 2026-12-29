@@ -257,3 +257,10 @@ a { color: var(--run); }
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .legend i.l3 { background: #ff4d1a; } .legend i.l2 { background: #ff8c55; } .legend i.l1 { background: #ffc29e; } .legend i.l0 { background: #4a5468; }
 .fiche-row { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* ───── Équipement ───── */
+.pill.gear { background: var(--surface-2); color: var(--fg-2); border: 1px solid var(--border-strong); font-weight: 600; }
+.gear-chip { display: inline-flex; align-items: center; gap: 6px; }
+.gear-chip[aria-pressed="true"] { background: var(--run-soft); border-color: #1d5a63; color: var(--run); }
+.gear-chip[aria-pressed="false"] { opacity: 0.6; text-decoration: line-through; }
+.gear-chip svg { width: 14px; height: 14px; }

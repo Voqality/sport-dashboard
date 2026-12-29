@@ -12,9 +12,10 @@ import {
   suggestLoad, nextSetLoad, liftRecords, newRecords, setLabel, weeklyKm, runRecords, predictRace,
 } from './stats.js';
 import { bodyLoad, topMuscles, infoFor, levelOf, LEVELS, MUSCLES, ORGANS, JOINTS, BODY_CREDIT } from './body.js';
+import { EQUIPMENT, DEFAULT_OWNED, gearName, gearFor, renfoExtras, ALTERNATIVES, MAIN_GEAR } from './equipment.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -45,6 +46,7 @@ async function load() {
     db.all('activities'), db.all('workouts'), db.get('moves'), db.get('whey'), db.get('settings'), strava.status(), db.get('lastSync'),
   ]);
   S.moves ??= {}; S.whey ??= []; S.settings ??= {};
+  S.equipment = (await db.get('equipment')) ?? DEFAULT_OWNED;
   setVma(S.settings.vma ?? VMA_DEFAULT);
   [S.mealPlan, S.shopChecked, S.shopExtra] = await Promise.all([db.get('mealPlan'), db.get('shopChecked'), db.get('shopExtra')]);
   S.mealPlan ??= {}; S.shopChecked ??= []; S.shopExtra ??= [];
@@ -167,8 +169,14 @@ function sessionCard(session) {
   } else {
     body += `<div class="list">${session.exercises.map(ex => {
       const sug = ex.loaded ? suggestLoad(ex.id, S.workouts) : null;
-      return `<div class="item"><span>${esc(ex.name)}</span><span style="display:flex;align-items:baseline;gap:10px"><span class="muted small">${ex.sets} × ${ex.reps}${unitSuffix(ex.unit)}</span>${sug ? `<b class="num" style="font-size:20px;min-width:58px;text-align:right">${fmtKg(sug.kg)} kg</b>` : ''}</span></div>`;
+      const alts = (ALTERNATIVES[ex.id] ?? []).filter(id => S.equipment.includes(id));
+      const mainMissing = MAIN_GEAR[ex.id] && !S.equipment.includes(MAIN_GEAR[ex.id]);
+      const altTxt = alts.length ? `<span class="tiny muted">${mainMissing ? `À la place du ${gearName(MAIN_GEAR[ex.id]).toLowerCase()}` : 'ou'} : ${alts.map(gearName).join(', ')}</span>` : '';
+      return `<div class="item"><span style="display:flex;flex-direction:column;gap:2px"><span>${esc(ex.name)}</span>${altTxt}</span><span style="display:flex;align-items:baseline;gap:10px"><span class="muted small" style="white-space:nowrap">${ex.sets} × ${ex.reps}${unitSuffix(ex.unit)}</span>${sug ? `<b class="num" style="font-size:20px;min-width:58px;text-align:right">${fmtKg(sug.kg)} kg</b>` : ''}</span></div>`;
     }).join('')}</div>`;
+    const extras = renfoExtras(S.equipment, { light: session.minutes < 30 });
+    body = `<div class="fiche-row" style="border-top:0;padding-top:0"><span class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">Échauffement</span><span class="small">${esc(capital(extras.warmup.join(', puis ')))}</span></div>` + body;
+    if (extras.bonus) body += `<div class="fiche-row"><span class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">Bonus si tu as le temps</span><span class="small">${esc(extras.bonus)}</span></div>`;
     const inProgress = S.workouts.find(w => w.plannedId === session.id && !w.endedAt);
     body += `<a class="btn primary block" href="#/seance/${esc(session.id)}">${I.play} ${inProgress ? 'Reprendre la séance' : 'Démarrer la séance'}</a>`;
   }
@@ -184,6 +192,7 @@ function sessionCard(session) {
         ${done ? `<span class="pill ok">${I.check} Fait</span>` : ''}
       </div>
       ${body}
+      ${gearLine(session, done)}
       ${bodyTeaser(session)}
     </section>`;
 }
@@ -318,6 +327,12 @@ const LAYERS = [
   { id: 'joints', label: 'Tendons · articulations' },
 ];
 const LEVEL_CLASS = { 3: 'l3', 2: 'l2', 1: 'l1' };
+
+function gearLine(session, done) {
+  const gear = done ? [] : gearFor(session, S.equipment);
+  if (!gear.length) return '';
+  return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><span class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em;margin-right:2px">À prévoir</span>${gear.map(id => `<span class="pill gear">${esc(gearName(id))}</span>`).join('')}</div>`;
+}
 
 function bodyTeaser(session) {
   const load = bodyLoad(session);
@@ -1027,6 +1042,13 @@ function viewProfil() {
       </section>
 
       <section style="display:flex;flex-direction:column;gap:12px">
+        <h2 class="section-title">Mon équipement</h2>
+        <span class="tiny muted">Touche un équipement pour l’enlever ou le remettre. Les séances proposent les variantes possibles avec ce que tu as.</span>
+        <div class="chips">${EQUIPMENT.map(e => `<button type="button" class="chip gear-chip" data-action="gear-toggle" data-id="${e.id}" aria-pressed="${S.equipment.includes(e.id)}">${S.equipment.includes(e.id) ? I.check : ''}${esc(e.name)}</button>`).join('')}</div>
+        <div class="list bordered">${EQUIPMENT.filter(e => S.equipment.includes(e.id)).map(e => `<div class="item"><span class="grow"><span>${esc(e.name)}</span><span class="tiny muted">${esc(e.use)}</span></span></div>`).join('')}</div>
+      </section>
+
+      <section style="display:flex;flex-direction:column;gap:12px">
         <h2 class="section-title">Sauvegarde</h2>
         <span class="small ${backupDays === null || backupDays > 7 ? 'warn-c' : 'muted'}">${lastBackup ? `Dernière sauvegarde il y a ${backupDays} jour(s).` : 'Aucune sauvegarde : tes séances ne sont que sur ce téléphone.'} Pense à en faire une chaque semaine (iCloud Drive ou Google Drive).</span>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1195,6 +1217,13 @@ document.addEventListener('click', async (e) => {
 
   switch (a) {
     case 'perf-tab': S.perfTab = el.dataset.tab; render(); break;
+    case 'gear-toggle': {
+      const id = el.dataset.id;
+      S.equipment = S.equipment.includes(id) ? S.equipment.filter(x => x !== id) : [...S.equipment, id];
+      await db.set('equipment', S.equipment);
+      render();
+      break;
+    }
 
     case 'body-layer': {
       S.bodyLayer = el.dataset.layer;
