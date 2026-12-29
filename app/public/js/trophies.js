@@ -85,7 +85,7 @@ function planWeeks() {
 export function evaluateTrophies(ctx) {
   const out = new Map();
   const runs = sortByDay(ctx.activities.filter(a => isRun(a) && a.distance > 0 && a.moving_time > 0));
-  const won = (id, date, detail = '') => { if (date) out.set(id, { date, detail }); };
+  const won = (id, date, detail = '', extra = {}) => { if (date) out.set(id, { date, detail, ...extra }); };
   const raceSession = (raceId) => {
     const r = RACES.find(x => x.id === raceId);
     return r && ctx.sessions.find(s => s.race && (s.raceId === raceId || s.date === r.date));
@@ -97,7 +97,10 @@ export function evaluateTrophies(ctx) {
     const act = ctx.runFor(s);
     const r = RACES.find(x => x.id === raceId);
     if (!act || (r.distanceKm && act.distance < r.distanceKm * 1000 * 0.95)) return null;
-    return { date: activityDay(act), time: act.moving_time };
+    // Record perso : aucune sortie antérieure au moins aussi longue n'a été courue plus vite
+    const day = activityDay(act);
+    const pr = !runs.some(x => x !== act && activityDay(x) <= day && x.distance >= act.distance * 0.98 && paceOf(x) < paceOf(act));
+    return { date: day, time: act.moving_time, pace: paceOf(act), pr };
   };
 
   for (const t of TROPHIES) {
@@ -112,7 +115,9 @@ export function evaluateTrophies(ctx) {
     // Courses et objectifs chrono
     if (t.race) {
       const res = raceResult(t.race);
-      if (res && (!t.under || (res.time && res.time < t.under))) won(t.id, res.date, res.time ? fmtDuration(res.time) : '');
+      if (res && (!t.under || (res.time && res.time < t.under))) {
+        won(t.id, res.date, res.time ? `${fmtDuration(res.time)}${res.pr ? ' · record perso' : ''}` : '', t.under ? {} : { race: res });
+      }
     }
     // Kilomètres cumulés
     if (t.total) {
@@ -173,3 +178,10 @@ export function newTrophies(unlocked, seen) {
 }
 
 export const daysAgo = (date, today) => daysBetween(date, today);
+
+/** Bandeau du dos de la médaille : le meilleur objectif chrono battu à cette course. */
+export function raceGoalHit(raceId, unlocked) {
+  const hits = TROPHIES.filter(t => t.cat === 'chrono' && t.race === raceId && unlocked.has(t.id));
+  const best = hits.sort((a, b) => a.under - b.under)[0];
+  return best ? `SUB ${best.big}` : '';
+}

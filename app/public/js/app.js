@@ -13,11 +13,12 @@ import {
 } from './stats.js';
 import { bodyLoad, topMuscles, infoFor, levelOf, LEVELS, MUSCLES, ORGANS, JOINTS, BODY_CREDIT } from './body.js';
 import { EQUIPMENT, DEFAULT_OWNED, gearName, gearFor, renfoExtras, ALTERNATIVES, MAIN_GEAR } from './equipment.js';
-import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies } from './trophies.js';
+import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies, raceGoalHit } from './trophies.js';
 import { badgeSvg, TIER_NAMES, TIER_COLORS } from './badge.js';
+import { raceMedalSvg } from './racemedal.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -235,7 +236,7 @@ function countdownRow(r, t) {
     const pred = predictRace(S.activities, t, 60, r.distanceKm);
     sub = `Objectif ${fmtDuration(r.targetTimeS)}${r.bonus ? ` · bonus ${r.bonus.map(fmtDuration).join(' puis ')}` : ''}${pred ? ` · prédit ${fmtDuration(pred.time)}` : ''}`;
   }
-  return `<a class="item" href="#/perfs"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${esc(r.name)}</span><span class="tiny muted">${esc(sub)}</span></span><span class="num" style="font-size:20px;white-space:nowrap">${j === 0 ? 'Jour J' : `J-${j}`}</span></a>`;
+  return `<a class="item" href="${r.targetTimeS ? `#/objectif/${r.id}` : '#/perfs'}"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${esc(r.name)}</span><span class="tiny muted">${esc(sub)}</span></span><span class="num" style="font-size:20px;white-space:nowrap">${j === 0 ? 'Jour J' : `J-${j}`}</span></a>`;
 }
 
 function viewToday() {
@@ -432,6 +433,107 @@ function showBodyPanel(info) {
   if (info) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+// Dessin d'un trophée : médaille de course personnalisée pour les courses, badge sinon.
+function raceResultFor(t, w) {
+  if (!w?.race) return null;
+  const r = w.race;
+  return {
+    time: r.time ? fmtDuration(r.time) : 'FINISHER',
+    pace: r.pace ? `${fmtPace(r.pace)} /KM` : '',
+    date: `${formatDay(w.date, { short: true })} ${w.date.slice(0, 4)}`.toUpperCase(),
+    goal: raceGoalHit(t.race, S.trophies ?? new Map()),
+    pr: !!r.pr,
+  };
+}
+
+function trophyArt(t, w, size, { side = 'front', fontFace = '' } = {}) {
+  if (t.cat === 'courses') return raceMedalSvg(t.race, { size: Math.round(size * 0.96), locked: !w, side, result: raceResultFor(t, w), fontFace });
+  return badgeSvg(t, { size, locked: !w, fontFace });
+}
+
+// ───────── Jauge vers l'objectif d'une course ─────────
+
+function gaugeSvg(race, pred) {
+  const goals = [race.targetTimeS, ...(race.bonus ?? [])];
+  const LO = Math.round(race.targetTimeS * 1.12 / 60) * 60;
+  const HI = Math.floor(Math.min(...goals) * (race.bonus ? 0.97 : 0.94) / 60) * 60;
+  const CX = 150, CY = 150, R = 118;
+  const clamp = (s) => Math.min(LO, Math.max(HI, s));
+  const ang = (s) => ((135 + 270 * (LO - clamp(s)) / (LO - HI)) * Math.PI) / 180;
+  const pt = (s, r = R) => [CX + r * Math.cos(ang(s)), CY + r * Math.sin(ang(s))];
+  const arc = (s0, s1, r = R) => {
+    const [x0, y0] = pt(s0, r), [x1, y1] = pt(s1, r);
+    const large = ang(s1) - ang(s0) > Math.PI ? 1 : 0;
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  let ticks = '';
+  for (let s = HI; s <= LO; s += 60) {
+    const major = (s / 60) % 5 === 0;
+    const [x0, y0] = pt(s, R + 16), [x1, y1] = pt(s, R + (major ? 24 : 21));
+    ticks += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#4b5568" stroke-width="${major ? 2 : 1.2}"/>`;
+  }
+  const lab = [LO, HI].map((s) => { const [x, y] = pt(s, R + 38); return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="#8b98ad">${fmtDuration(s)}</text>`; }).join('');
+  const cols = ['#f5c451', '#9fe6f0', '#ffd76b'];
+  const marks = goals.map((g, i) => {
+    const [x, y] = pt(g);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="${i === 2 ? '#1a1204' : '#0e131c'}" stroke="${cols[i]}" stroke-width="2.5"/>`
+      + `<path d="M${x.toFixed(1)} ${(y - 6).toFixed(1)}l1.9 3.9 4.3.6-3.1 3 .7 4.3-3.8-2-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="${cols[i]}"/>`;
+  }).join('');
+  const fill = pred ? `<path d="${arc(LO, pred.time)}" fill="none" stroke="url(#gGold)" stroke-width="18" stroke-linecap="round" style="filter:drop-shadow(0 0 8px rgba(245,196,81,.45))"/>`
+    + `<path d="${arc(LO, pred.time, R + 5)}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/>` : '';
+  const [px, py] = pred ? pt(pred.time) : [0, 0];
+  const gap = pred ? pred.time - race.targetTimeS : 0;
+  return `<svg viewBox="-10 -10 320 300" width="320" height="300" role="img" aria-label="${pred ? `Chrono prédit ${fmtDuration(pred.time)}, objectif ${fmtDuration(race.targetTimeS)}` : 'Pas encore de chrono prédit'}" font-family="'Barlow Condensed','Arial Narrow',sans-serif" style="display:block;overflow:visible;max-width:100%;height:auto">
+    <defs><linearGradient id="gSteel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b4356"/><stop offset=".5" stop-color="#1a202c"/><stop offset="1" stop-color="#2e3546"/></linearGradient>
+    <linearGradient id="gGold" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#94600e"/><stop offset=".45" stop-color="#f2be4a"/><stop offset=".7" stop-color="#fff7d1"/><stop offset="1" stop-color="#f2be4a"/></linearGradient>
+    <radialGradient id="gDial" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#161d2b"/><stop offset="1" stop-color="#080b12"/></radialGradient></defs>
+    ${ticks}${lab}
+    <path d="${arc(LO, HI)}" fill="none" stroke="url(#gSteel)" stroke-width="26" stroke-linecap="round"/>
+    <path d="${arc(LO, HI, R - 11)}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="2"/>
+    ${fill}
+    <circle cx="${CX}" cy="${CY}" r="${R - 26}" fill="url(#gDial)" stroke="#263044" stroke-width="1.5"/>
+    ${marks}
+    ${pred ? `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11" fill="#fff7d1" stroke="#94600e" stroke-width="3"/>` : ''}
+    <text x="${CX}" y="${CY - 34}" text-anchor="middle" font-family="'DM Sans',sans-serif" font-size="11" font-weight="700" letter-spacing="2.2" fill="#8b98ad">CHRONO PRÉDIT</text>
+    <text x="${CX}" y="${CY + 20}" text-anchor="middle" font-size="64" font-weight="800" fill="#eef2f8">${pred ? fmtDuration(pred.time) : '–'}</text>
+    <text x="${CX}" y="${CY + 46}" text-anchor="middle" font-family="'DM Sans',sans-serif" font-size="13" font-weight="500" fill="${gap > 0 ? '#f5c451' : '#34d399'}">${!pred ? 'Pas encore de sortie de 3 km' : gap > 0 ? `−${fmtDuration(gap)} pour Sub ${fmtDuration(race.targetTimeS)}` : 'Objectif dans les jambes !'}</text>
+  </svg>`;
+}
+
+function viewObjectif(raceId) {
+  const t = today();
+  const race = (raceId && RACES.find(r => r.id === raceId && r.targetTimeS)) || nextRace(t, { withTarget: true }) || RACES.find(r => r.id === 'cholet');
+  const pred = predictRace(S.activities, t, 60, race.distanceKm);
+  const j = daysBetween(t, race.date);
+  const goals = [race.targetTimeS, ...(race.bonus ?? [])];
+  const labels = ['Objectif · Or', 'Bonus · Platine', 'Défi ultime · Légendaire'];
+  const cols = ['#f5c451', '#9fe6f0', '#ffd76b'];
+  const others = RACES.filter(r => r.targetTimeS && r.date >= t && r.id !== race.id);
+  return `
+    <div class="screen objectif">
+      <div class="row-between" style="align-items:flex-end">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <span class="eyebrow">${esc(race.name)} · ${esc(formatDay(race.date, { short: true, withDow: false }))}</span>
+          <h1 class="title" style="font-size:46px;line-height:.9">Objectif</h1>
+        </div>
+        <span class="jbadge num">${j > 0 ? `J-${j}` : j === 0 ? 'Jour J' : 'Terminé'}</span>
+      </div>
+      <div style="display:flex;justify-content:center">${gaugeSvg(race, pred)}</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        ${goals.map((g, i) => {
+          const gap = pred ? pred.time - g : null;
+          return `<div class="goal-row ${i === 0 ? 'on' : ''}" style="${i === 0 ? `border-color:${cols[i]}` : ''}">
+            <span class="gdot" style="background:${cols[i]}"></span>
+            <span class="grow"><span class="gname">Sub ${fmtDuration(g)}</span><span class="tiny muted">${labels[i]}</span></span>
+            <span class="num" style="font-size:20px;color:${cols[i]}">${gap === null ? '–' : gap > 0 ? `−${fmtDuration(gap)}` : '✓'}</span>
+          </div>`;
+        }).join('')}
+      </div>
+      <p class="tiny muted" style="margin:0">${pred ? `Calculé à partir de ta sortie du ${esc(formatDay(activityDay(pred.from), { withDow: false }))} (${fmtKm(pred.from.distance)} km), la meilleure des 60 derniers jours.` : 'Le chrono prédit se calcule à partir de ta meilleure sortie d’au moins 3 km des 60 derniers jours.'} La jauge avance à chaque bonne séance.</p>
+      ${others.length ? `<div class="trophy-chips">${others.map(r => `<a class="tchip" href="#/objectif/${r.id}">${esc(r.name)}</a>`).join('')}</div>` : ''}
+    </div>`;
+}
+
 // ───────── Trophées et badges ─────────
 
 function trophyCtx() {
@@ -467,7 +569,7 @@ function viewTrophees(filter = 'tous') {
         ${sorted.map(t => {
           const w = won.get(t.id);
           return `<a class="tcard ${w ? '' : 'locked'}" href="#/trophee/${t.id}">
-            ${badgeSvg(t, { size: 84, locked: !w })}
+            ${trophyArt(t, w, 84)}
             <span class="tname">${esc(t.name)}</span>
             <span class="tsub">${w ? 'Débloqué' : esc(t.short)}</span>
           </a>`;
@@ -495,7 +597,10 @@ function viewTrophee(id, mode) {
       ${fx}
       ${isNew ? '' : `<a class="back unlock-back" href="#/trophees" aria-label="Retour à la vitrine">${I.back}</a>`}
       <span class="unlock-eyebrow ${w ? '' : 'muted'}">${eyebrow}</span>
-      <div class="${isNew ? 'medal-in' : ''} unlock-medal">${badgeSvg(t, { size: 236, locked: !w })}</div>
+      ${t.cat === 'courses' && w ? `<button type="button" class="${isNew ? 'medal-in' : ''} unlock-medal flip" data-action="medal-flip" aria-label="Retourner la médaille">
+        <span class="flip-inner"><span class="flip-face">${trophyArt(t, w, 236)}</span><span class="flip-face flip-back">${trophyArt(t, w, 236, { side: 'back' })}</span></span>
+      </button><span class="tiny muted" style="margin-top:-10px">Touche la médaille pour la retourner</span>`
+        : `<div class="${isNew ? 'medal-in' : ''} unlock-medal">${trophyArt(t, w, 236)}</div>`}
       <h1 class="unlock-title">${esc(t.name)}</h1>
       <p class="unlock-text">${text}</p>
       ${w?.detail ? `<span class="num unlock-detail">${esc(w.detail)}</span>` : ''}
@@ -554,7 +659,7 @@ async function trophyStory(t, w) {
   g.save(); g.translate(W / 2, 700); g.fillStyle = 'rgba(245,196,81,.10)';
   for (let i = 0; i < 18; i++) { g.rotate(Math.PI / 9); g.beginPath(); g.moveTo(0, 0); g.lineTo(-22, -900); g.lineTo(22, -900); g.fill(); }
   g.restore();
-  const svg = badgeSvg(t, { size: 620, fontFace: await badgeFontFace() });
+  const svg = trophyArt(t, w, 620, { fontFace: await badgeFontFace() });
   const img = new Image();
   await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
   g.drawImage(img, (W - 620) / 2, 330, 620, 775);
@@ -854,6 +959,7 @@ function viewPerfs() {
           <div><span class="lbl">Allure</span><span class="val">${pred ? fmtPace(pred.time / goal.distanceKm) : '–'}</span></div>
         </div>
         <p class="tiny muted" style="margin:8px 0 0">${pred ? `D'après ta sortie du ${esc(formatDay(activityDay(pred.from), { short: true }))} (${fmtKm(pred.from.distance)} km). La prédiction s'améliore avec tes séances.` : 'Fais une sortie de 3 km ou plus pour obtenir une prédiction.'}</p>
+        ${goal ? `<a class="btn-ghost" style="margin-top:12px;min-height:48px;font-size:15px" href="#/objectif/${goal.id}">Voir la jauge de l’objectif</a>` : ''}
       </section>
       <section class="list bordered" aria-label="Records">
         <h2 class="section-title">Records</h2>
@@ -1301,6 +1407,7 @@ async function render() {
     case 'corps': html = viewCorps(arg); break;
     case 'trophees': html = viewTrophees(arg); nav = 'perfs'; break;
     case 'trophee': html = viewTrophee(arg, arg2); break;
+    case 'objectif': html = viewObjectif(arg); nav = 'perfs'; break;
     case 'perfs': html = viewPerfs(); nav = 'perfs'; break;
     case 'coach': html = viewCoach(); nav = 'coach'; break;
     case 'nutrition': html = viewNutrition(); nav = 'nutrition'; break;
@@ -1416,6 +1523,7 @@ document.addEventListener('click', async (e) => {
     case 'body-close': body3dModule?.selectKey(null); showBodyPanel(null); break;
     case 'body-side': body3dModule?.viewSide(el.dataset.side); break;
     case 'trophy-share': shareTrophy(el.dataset.id); break;
+    case 'medal-flip': el.classList.toggle('flipped'); break;
 
     case 'strava-connect': await strava.connect(); break;
     case 'strava-sync': runSync(true); render(); break;

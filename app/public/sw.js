@@ -1,5 +1,5 @@
 // Service worker : l'app s'ouvre et fonctionne sans réseau (à la salle, en mode avion).
-const VERSION = 'hybrid-v2.4.0';
+const VERSION = 'hybrid-v2.5.0';
 const SHELL = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   '/js/equipment.js',
   '/js/trophies.js',
   '/js/badge.js',
+  '/js/racemedal.js',
   '/js/recipes.js',
   '/js/stats.js',
   '/js/strava.js',

@@ -394,3 +394,24 @@ test('trophées : déblocage à partir des sorties, des courses et du renfo', ()
   assert.equal(newTrophies(won, ['first-5'])[0], 'first-8'); // du plus ancien au plus récent
   assert.equal(newTrophies(won, [...won.keys()]).length, 0);
 });
+
+import { raceMedalSvg, RACE_MEDALS } from '../public/js/racemedal.js';
+
+test('médailles de course : 6 motifs, dos gravé, diamants si record perso', () => {
+  for (const id of Object.keys(RACE_MEDALS)) assert.match(raceMedalSvg(id), /^<svg[\s\S]*<\/svg>$/);
+  const res = { time: '43:12', pace: '5:24 /KM', date: 'SAM. 9 JANV. 2027', goal: 'SUB 43:30', pr: true };
+  const back = raceMedalSvg('defi', { side: 'back', result: res });
+  assert.ok(back.includes('43:12') && back.includes('SUB 43:30 ✓') && back.includes('record perso'));
+  assert.ok(!raceMedalSvg('defi', { side: 'back', result: { ...res, pr: false } }).includes('record perso'));
+});
+
+test('médaille de course : record perso détecté au jour de la course', () => {
+  const sessions = allSessions();
+  const slow = run('a', '2026-12-06', 8.2, 46);
+  const race = run('defi', '2027-01-09', 8.05, 43);
+  const runMap = new Map([['run-2027-01-09', race]]);
+  const ctx = { activities: [slow, race], workouts: [], sessions, today: '2027-01-10', vmaHistory: [], runFor: (s) => runMap.get(s.id) ?? null, doneFor: (s) => runMap.has(s.id) };
+  assert.equal(evaluateTrophies(ctx).get('fin-defi').race.pr, true);
+  const fast = run('b', '2026-12-20', 8.1, 40);
+  assert.equal(evaluateTrophies({ ...ctx, activities: [slow, fast, race] }).get('fin-defi').race.pr, false);
+});
