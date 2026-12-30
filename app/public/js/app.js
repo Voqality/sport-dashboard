@@ -16,9 +16,10 @@ import { EQUIPMENT, DEFAULT_OWNED, gearName, gearFor, renfoExtras, ALTERNATIVES,
 import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies, raceGoalHit } from './trophies.js';
 import { badgeSvg, TIER_NAMES, TIER_COLORS } from './badge.js';
 import { raceMedalSvg } from './racemedal.js';
+import { athleteStats, STAT_INFO, runDebrief, renfoDebrief, pacePlan, RACE_WARMUP, raceTips, raceOfDay, trackPath, ghostsFor, bodyLoadOver } from './hybrid.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -72,6 +73,8 @@ const I = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', 20),
   back: svg('<path d="M15 5l-7 7 7 7"/>', 22, 'stroke-width="1.9"'),
   next: svg('<path d="M9 5l7 7-7 7"/>', 18, 'stroke-width="2"'),
+  coach: svg('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/>', 18),
+  ghost: svg('<path d="M6 20V10a6 6 0 0 1 12 0v10l-2-2-2 2-2-2-2 2-2-2z"/><circle cx="10" cy="10" r="1"/><circle cx="14" cy="10" r="1"/>', 18),
   trophy: svg('<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>', 20),
   share: svg('<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>', 20, 'stroke-width="2"'),
   check: svg('<path d="M5 12l5 5 9-10"/>', 14, 'stroke-width="3"'),
@@ -160,7 +163,8 @@ function sessionCard(session) {
 
   if (session.sport === 'run') {
     body += stepsBar(session);
-    body += act ? runDoneBlock(act) : stepsList(session);
+    body += act ? runDoneBlock(act) + debriefBlock(runDebrief(act, session, S.activities)) + `<a class="btn small" href="#/fantome/${esc(act.id)}">${I.ghost} Course contre le fantôme</a>` : stepsList(session);
+    if (session.race && RACES.find(r => r.date === session.date)) body += `<a class="btn small" href="#/course/${RACES.find(r => r.date === session.date).id}">Écran Jour de course : dossard, allures, échauffement</a>`;
     if (session.test === 'vma' && done) body += `<a class="btn small" href="#/profil">Entrer ma nouvelle VMA</a>`;
     if (!act) {
       body += stravaConnected()
@@ -172,6 +176,7 @@ function sessionCard(session) {
   } else if (session.sport === 'hyrox') {
     body += `<span class="small muted">${done ? 'Bravo, HYROX terminé !' : 'Elle se coche dès qu’une activité est enregistrée ce jour-là.'}</span>`;
   } else if (wk) {
+    body += debriefBlock(renfoDebrief(wk, S.workouts));
     body += `<div class="row-between"><span class="muted small">${wk.sets.length} séries · ${fmtDuration((wk.endedAt - wk.startedAt) / 1000)}</span><a class="link-btn" href="#/fin/${esc(wk.id)}">Voir le bilan</a></div>`;
   } else {
     body += `<div class="list">${session.exercises.map(ex => {
@@ -264,6 +269,8 @@ function viewToday() {
   }
 
   const rows = [];
+  const rd = raceOfDay(t);
+  if (rd) rows.push(`<a class="item race-day-row" href="#/course/${rd.id}"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${rd.date === t ? 'C’est le jour J !' : 'Course demain'} · ${esc(rd.name)}</span><span class="tiny muted">Dossard, plan d’allure, échauffement minuté</span></span>${I.next}</a>`);
   for (const s of todays.filter(s => s !== main)) rows.push(rowSession(s, 'Aujourd’hui'));
   const nxt = nextSession(t, S.moves);
   if (nxt) rows.push(rowSession(nxt, capital(daysBetween(t, nxt.date) === 1 ? 'demain' : formatDay(nxt.date, { short: true }))));
@@ -392,6 +399,7 @@ function viewCorps(id) {
   const load = s && bodyLoad(s);
   if (!load) return viewNotFound();
   S.bodySession = s;
+  S.bodyLoadCur = null;
   const back = s.sport === 'muscu' ? `#/seance/${s.id}` : `#/detail/${s.id}`;
   return `
     <div class="screen no-nav body-screen">
@@ -413,7 +421,7 @@ async function mountCorps() {
   try {
     body3dModule ??= await import('./body3d.js');
     if (!body3dModule.webglAvailable()) throw new Error('webgl');
-    const load = bodyLoad(S.bodySession);
+    const load = S.bodyLoadCur ?? bodyLoad(S.bodySession);
     await body3dModule.mountBody(box, load, {
       layer: S.bodyLayer,
       onProgress: (p) => { const el = document.getElementById('body-progress'); if (el) el.textContent = `Chargement du corps 3D… ${Math.round(p * 100)} %`; },
@@ -428,9 +436,333 @@ async function mountCorps() {
 function showBodyPanel(info) {
   const panel = document.getElementById('body-panel');
   if (!panel || !S.bodySession) return;
-  const load = bodyLoad(S.bodySession);
+  const load = S.bodyLoadCur ?? bodyLoad(S.bodySession);
   panel.innerHTML = info ? bodyFiche(info, load) : bodySummary(S.bodySession, load);
   if (info) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ───────── Débrief du coach ─────────
+
+function debriefBlock(lines) {
+  if (!lines?.length) return '';
+  return `<div class="debrief"><span class="debrief-ico" aria-hidden="true">${I.coach}</span><div class="grow" style="display:flex;flex-direction:column;gap:4px"><span class="tiny" style="font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--coach)">Débrief du coach</span>${lines.map(l => `<span class="small">${esc(l)}</span>`).join('')}</div></div>`;
+}
+
+// ───────── Carte d'athlète ─────────
+
+const CARD_METAL = {
+  bronze: ['#f6c08f', '#8a4519', '#e09a63', '#3d1a05'],
+  silver: ['#f7f9fc', '#7e8899', '#e3e8ef', '#2b323e'],
+  gold: ['#ffeaa3', '#8f5a0b', '#f7d26a', '#3d2602'],
+  platine: ['#effdff', '#4fc6dc', '#e3dcff', '#2c2f7a'],
+  legend: ['#fff1b8', '#b47d14', '#ffd76b', '#05070c'],
+};
+
+function athleteCtx() {
+  return { ...trophyCtx(), vma: getVma(), trophies: S.trophies ?? new Map() };
+}
+
+function cardSvg(a, name, fontFace = '') {
+  const m = CARD_METAL[a.rank.tier];
+  const legend = a.rank.tier === 'legend';
+  const ink = legend ? '#ffd76b' : '#0b0f17';
+  const F = "'Barlow Condensed','Arial Narrow',sans-serif";
+  const stat = (s, i) => {
+    const x = i % 2 ? 168 : 40, y = 300 + Math.floor(i / 2) * 34;
+    return `<text x="${x}" y="${y}" font-size="30" font-weight="800" fill="${ink}">${a.stats[s.id]}</text><text x="${x + 44}" y="${y}" font-size="20" font-weight="700" fill="${ink}" fill-opacity=".75" letter-spacing="1.5">${s.label}</text>`;
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" width="300" height="420" font-family="${F}" role="img" aria-label="Carte d’athlète : ${a.overall}, rang ${a.rank.name}" style="display:block">
+    ${fontFace ? `<style>${fontFace}</style>` : ''}
+    <defs>
+      <linearGradient id="cardM" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${m[0]}"/><stop offset=".35" stop-color="${m[1]}"/><stop offset=".6" stop-color="${m[2]}"/><stop offset="1" stop-color="${m[3]}"/></linearGradient>
+      <linearGradient id="cardF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${legend ? '#2a2f3e' : '#ffffff'}" stop-opacity="${legend ? 1 : .55}"/><stop offset="1" stop-color="${legend ? '#05070c' : '#ffffff'}" stop-opacity="${legend ? 1 : .05}"/></linearGradient>
+      <clipPath id="cardC"><path d="M150 6 L288 40 V340 Q288 380 150 414 Q12 380 12 340 V40 Z"/></clipPath>
+    </defs>
+    <path d="M150 6 L288 40 V340 Q288 380 150 414 Q12 380 12 340 V40 Z" fill="url(#cardM)"/>
+    <path d="M150 18 L276 49 V336 Q276 370 150 401 Q24 370 24 336 V49 Z" fill="url(#cardF)" stroke="${ink}" stroke-opacity=".35" stroke-width="1.5"/>
+    <g clip-path="url(#cardC)" opacity=".12" stroke="${ink}" stroke-width="1">${Array.from({ length: 14 }, (_, i) => `<path d="M${-40 + i * 30} 420 L${120 + i * 30} 0"/>`).join('')}</g>
+    <text x="44" y="98" font-size="72" font-weight="800" fill="${ink}">${a.overall}</text>
+    <text x="46" y="124" font-size="20" font-weight="800" letter-spacing="2" fill="${ink}">${esc(a.rank.name.toUpperCase())}</text>
+    <g transform="translate(176 62)" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="44" cy="10" r="9" fill="${ink}" stroke="none"/>
+      <path d="M40 24 L30 58 L48 78 L40 108 M30 58 L10 96 M38 34 L62 46 L78 34 M38 34 L18 46 L4 40"/>
+      <path d="M66 86 H96 M70 78 V94 M92 78 V94" stroke-width="6"/>
+    </g>
+    <rect x="40" y="188" width="220" height="2" fill="${ink}" fill-opacity=".45"/>
+    <text x="150" y="224" text-anchor="middle" font-size="32" font-weight="800" letter-spacing="1" fill="${ink}">${esc(name.toUpperCase().slice(0, 18))}</text>
+    <text x="150" y="250" text-anchor="middle" font-size="14" font-weight="700" letter-spacing="4" fill="${ink}" fill-opacity=".7">ATHLÈTE HYBRIDE · 2027</text>
+    <rect x="40" y="264" width="220" height="2" fill="${ink}" fill-opacity=".45"/>
+    ${STAT_INFO.map(stat).join('')}
+    <line x1="150" y1="276" x2="150" y2="372" stroke="${ink}" stroke-opacity=".35"/>
+    <text x="150" y="398" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="4" fill="${ink}" fill-opacity=".7">HYBRID</text>
+  </svg>`;
+}
+
+function viewCarte() {
+  const a = athleteStats(athleteCtx());
+  const name = S.settings.cardName || 'Athlète';
+  const toNext = a.next ? a.next.min - a.overall : 0;
+  return `
+    <div class="screen card-screen">
+      <header class="top"><a class="back" href="#/perfs" aria-label="Retour">${I.back}</a><span class="eyebrow">Ma carte d’athlète</span><span style="width:44px"></span></header>
+      <div class="holo-stage" id="holo-stage">
+        <div class="holo-card ${a.rank.tier}" id="holo-card">${cardSvg(a, name)}<span class="holo-sheen" aria-hidden="true"></span><span class="holo-glare" aria-hidden="true"></span></div>
+      </div>
+      <button type="button" class="btn-ghost" data-action="tilt-enable" style="min-height:44px;font-size:14px">Activer l’effet holographique (incline ton iPhone)</button>
+      <section class="card" style="gap:10px">
+        <div class="row-between"><span class="h2" style="font-size:24px">Rang ${esc(a.rank.name)}</span><span class="num" style="font-size:22px">${a.overall}</span></div>
+        ${a.next ? `<div class="rank-bar"><span style="width:${Math.round(100 * (a.overall - a.rank.min) / (a.next.min - a.rank.min))}%"></span></div><span class="tiny muted">Encore ${toNext} point${toNext > 1 ? 's' : ''} pour passer ${esc(a.next.name)}</span>` : '<span class="tiny muted">Rang maximal : légende du sport hybride.</span>'}
+      </section>
+      <section class="list bordered" aria-label="Détail des stats">
+        ${STAT_INFO.map(s => `<div class="item"><span class="grow"><span><b class="num" style="font-size:18px">${s.label}</b> · ${esc(s.name)}</span><span class="tiny muted">${esc(s.how)}</span></span><span class="num" style="font-size:24px">${a.stats[s.id]}</span></div>`).join('')}
+      </section>
+      <label class="field"><span class="small muted">Ton nom sur la carte</span><input type="text" maxlength="18" data-action="card-name" value="${esc(S.settings.cardName ?? '')}" placeholder="Athlète" autocomplete="nickname"></label>
+      <button type="button" class="btn-gold" data-action="card-share">${I.share} Partager en story</button>
+    </div>`;
+}
+
+function mountHolo() {
+  const card = document.getElementById('holo-card');
+  if (!card) return;
+  const set = (x, y) => { // x, y entre -1 et 1
+    card.style.setProperty('--rx', `${(-y * 14).toFixed(1)}deg`);
+    card.style.setProperty('--ry', `${(x * 18).toFixed(1)}deg`);
+    card.style.setProperty('--px', `${(50 + x * 45).toFixed(0)}%`);
+    card.style.setProperty('--py', `${(50 + y * 45).toFixed(0)}%`);
+  };
+  const stage = document.getElementById('holo-stage');
+  stage.addEventListener('pointermove', (e) => {
+    const r = stage.getBoundingClientRect();
+    set(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+  });
+  stage.addEventListener('pointerleave', () => set(0, 0));
+  mountHolo.onTilt = (e) => { if (e.gamma != null) set(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30))); };
+  if (S.tiltOn) window.addEventListener('deviceorientation', mountHolo.onTilt);
+  set(0.25, -0.2);
+}
+
+async function enableTilt() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      if ((await DeviceOrientationEvent.requestPermission()) !== 'granted') { toast('Autorisation refusée : touche et glisse sur la carte à la place.'); return; }
+    }
+    S.tiltOn = true;
+    window.removeEventListener('deviceorientation', mountHolo.onTilt);
+    window.addEventListener('deviceorientation', mountHolo.onTilt);
+    toast('Incline ton iPhone !');
+  } catch { toast('Touche et glisse sur la carte pour la faire briller.'); }
+}
+
+async function svgToImage(svg) {
+  const img = new Image();
+  await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+  return img;
+}
+
+async function shareBlob(blob, name, title) {
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title });
+  else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Image enregistrée');
+  }
+}
+
+async function shareCard() {
+  toast('Création de l’image…');
+  try {
+    const a = athleteStats(athleteCtx());
+    const W = 1080, H = 1920;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const bg = g.createRadialGradient(W / 2, 820, 60, W / 2, 820, 1100);
+    bg.addColorStop(0, '#1f2a44'); bg.addColorStop(0.6, '#0a0e17'); bg.addColorStop(1, '#06080d');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const img = await svgToImage(cardSvg(a, S.settings.cardName || 'Athlète', await badgeFontFace()).replace('width="300" height="420"', 'width="780" height="1092"'));
+    g.drawImage(img, (W - 780) / 2, 300, 780, 1092);
+    await document.fonts.load('800 64px "Barlow Condensed"').catch(() => {});
+    g.textAlign = 'center';
+    g.fillStyle = '#f5c451'; g.font = '700 40px "DM Sans", sans-serif'; g.fillText('MA CARTE D’ATHLÈTE', W / 2, 220);
+    g.fillStyle = '#eef2f8'; g.font = '800 72px "Barlow Condensed", sans-serif'; g.fillText(`RANG ${a.rank.name.toUpperCase()} · ${a.overall}`, W / 2, 1530);
+    g.fillStyle = '#8b98ad'; g.font = '500 38px "DM Sans", sans-serif'; g.fillText('Course · Renfo · Foot · HYROX', W / 2, 1600);
+    g.fillStyle = '#eef2f8'; g.font = '800 64px "Barlow Condensed", sans-serif'; g.fillText('HYBRID', W / 2, 1780);
+    await shareBlob(await new Promise(ok => c.toBlob(ok, 'image/png')), 'carte-athlete.png', 'Ma carte d’athlète');
+  } catch (e) { if (e?.name !== 'AbortError') toast('Impossible de créer l’image'); }
+}
+
+// ───────── Fantôme ─────────
+
+function viewFantome(actId, ghostId) {
+  const act = S.activities.find(a => String(a.id) === String(actId));
+  if (!act) return viewNotFound();
+  const ghosts = ghostsFor(act, S.activities, today());
+  const ghost = ghosts.find(g => g.id === ghostId) ?? ghosts[0];
+  const track = trackPath(act);
+  const youT = act.moving_time;
+  const ghostT = ghost ? ghost.pace * act.distance / 1000 : null;
+  const gap = ghost ? ghostT - youT : 0;
+  S.ghostRun = { youT, ghostT, dist: act.distance };
+  const session = sessionsWithMoves(S.moves).find(s => runFor(s) === act);
+  return `
+    <div class="screen no-nav ghost-screen">
+      <header class="top"><a class="back" href="#/" aria-label="Retour">${I.back}</a><div style="display:flex;flex-direction:column;align-items:center;min-width:0"><span class="eyebrow">Course contre le fantôme</span><span style="font-weight:700">${esc(act.name ?? 'Sortie')} · ${esc(formatDay(activityDay(act), { short: true }))}</span></div><span style="width:44px"></span></header>
+      ${ghosts.length ? `<div class="trophy-chips">${ghosts.map(g => `<a class="tchip ${g === ghost ? 'on' : ''}" href="#/fantome/${esc(act.id)}/${g.id}">${esc(g.label)}</a>`).join('')}</div>` : ''}
+      <div class="ghost-stage">
+        <svg viewBox="-10 -10 320 320" width="320" height="320" role="img" aria-label="Replay de la sortie" style="max-width:100%;height:auto;overflow:visible">
+          ${track.gps ? '' : '<path d="M90 40 H210 A110 110 0 0 1 210 260 H90 A110 110 0 0 1 90 40 Z" fill="none" stroke="#b5452e" stroke-opacity=".35" stroke-width="34"/>'}
+          <path id="ghost-path" d="${track.d}" fill="none" stroke="#263044" stroke-width="${track.gps ? 6 : 2}" stroke-linecap="round" stroke-linejoin="round"/>
+          <path id="you-trail" d="${track.d}" fill="none" stroke="#2dd4e8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          ${ghost ? '<circle id="ghost-dot" r="10" fill="#a78bfa" fill-opacity=".55" stroke="#e3dcff" stroke-width="2" style="filter:drop-shadow(0 0 8px #a78bfa)"/>' : ''}
+          <circle id="you-dot" r="9" fill="#2dd4e8" stroke="#06080d" stroke-width="3" style="filter:drop-shadow(0 0 8px #2dd4e8)"/>
+        </svg>
+        <div class="ghost-hud"><span class="num" id="ghost-clock">0:00</span><span class="tiny muted" id="ghost-km">0,0 km</span></div>
+      </div>
+      <div class="ghost-legend small"><span><i style="background:#2dd4e8"></i>Toi · ${fmtPace(paceOf(act))}/km</span>${ghost ? `<span><i style="background:#a78bfa"></i>${esc(ghost.label)} · ${fmtPace(ghost.pace)}/km</span>` : ''}</div>
+      ${ghost ? `<section class="card ghost-result" id="ghost-result">
+        <span class="eyebrow ${gap >= 0 ? 'ok-c' : ''}" style="color:${gap >= 0 ? 'var(--ok)' : 'var(--coach)'}">${gap >= 0 ? 'Fantôme battu' : 'Le fantôme gagne'}</span>
+        <span class="big" style="font-size:56px">${gap >= 0 ? '+' : '−'}${fmtDuration(Math.abs(gap))}</span>
+        <span class="small muted">${gap >= 0 ? `Tu finis ${fmtDuration(Math.abs(gap))} devant` : `Il te reste ${fmtDuration(Math.abs(gap))} à gagner sur`} ${esc(ghost.sub)}.</span>
+      </section>` : '<span class="small muted">Pas encore de fantôme : il faut au moins une autre sortie pour comparer.</span>'}
+      <button type="button" class="btn primary block" data-action="ghost-replay">${I.play} Rejouer</button>
+      ${debriefBlock(runDebrief(act, session, S.activities))}
+      <span class="tiny muted">${track.gps ? 'Replay à allure moyenne sur ton tracé GPS.' : 'Pas de tracé GPS pour cette sortie : replay sur une piste.'} Le fantôme court à allure constante.</span>
+    </div>`;
+}
+
+let ghostRaf = 0;
+function startGhost() {
+  cancelAnimationFrame(ghostRaf);
+  const path = document.getElementById('ghost-path');
+  const g = S.ghostRun;
+  if (!path || !g) return;
+  const len = path.getTotalLength();
+  const you = document.getElementById('you-dot'), ghost = document.getElementById('ghost-dot');
+  const trail = document.getElementById('you-trail');
+  const clock = document.getElementById('ghost-clock'), kmEl = document.getElementById('ghost-km');
+  const result = document.getElementById('ghost-result');
+  const total = Math.max(g.youT, g.ghostT ?? 0);
+  const place = (el, frac) => { if (!el) return; const p = path.getPointAtLength(len * Math.min(1, frac)); el.setAttribute('cx', p.x); el.setAttribute('cy', p.y); };
+  trail.style.strokeDasharray = `${len}`;
+  const frame = (raceT) => {
+    const fy = raceT / g.youT;
+    place(you, fy);
+    if (g.ghostT) place(ghost, raceT / g.ghostT);
+    trail.style.strokeDashoffset = `${len * (1 - Math.min(1, fy))}`;
+    clock.textContent = fmtDuration(Math.min(raceT, g.youT));
+    kmEl.textContent = `${fmtKm(g.dist * Math.min(1, fy))} km`;
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { frame(total); return; }
+  result?.classList.add('pending');
+  const t0 = performance.now(), D = 7000;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / D);
+    frame(total * k);
+    if (k < 1) ghostRaf = requestAnimationFrame(step);
+    else result?.classList.remove('pending');
+  };
+  ghostRaf = requestAnimationFrame(step);
+}
+
+// ───────── Corps 3D sur 4 semaines ─────────
+
+function viewCorpsBilan(period) {
+  const t = today();
+  const before = period === 'avant';
+  const to = before ? addDaysKey(t, -28) : t;
+  const from = addDaysKey(to, -27);
+  const load = bodyLoadOver(sessionsWithMoves(S.moves), doneFor, from, to);
+  load.label = before ? 'Les 4 semaines d’avant' : '4 dernières semaines';
+  load.why = load.count
+    ? `${load.count} séance${load.count > 1 ? 's' : ''} faite${load.count > 1 ? 's' : ''} du ${formatDay(from, { short: true })} au ${formatDay(to, { short: true })}. Plus une zone brille, plus tu l’as travaillée.`
+    : 'Aucune séance faite sur cette période : le corps s’allumera au fil de tes séances.';
+  S.bodySession = { id: 'bilan', sport: 'muscu', title: load.label, date: to };
+  S.bodyLoadCur = load;
+  return `
+    <div class="screen no-nav body-screen">
+      <header class="top"><a class="back" href="#/perfs" aria-label="Retour">${I.back}</a><div style="display:flex;flex-direction:column;align-items:center"><span class="eyebrow">Mon corps</span><span style="font-weight:700">Ce que tu as travaillé</span></div><span style="width:44px"></span></header>
+      <div class="trophy-chips" style="justify-content:center"><a class="tchip ${before ? '' : 'on'}" href="#/corps/bilan">4 dernières semaines</a><a class="tchip ${before ? 'on' : ''}" href="#/corps/bilan/avant">Les 4 d’avant</a></div>
+      <div class="seg-ctl" role="tablist">${LAYERS.map(l => `<button type="button" role="tab" data-action="body-layer" data-layer="${l.id}" aria-selected="${S.bodyLayer === l.id}">${l.label}</button>`).join('')}</div>
+      <div class="body-stage">
+        <div id="body3d" class="body3d"><div class="body-loading"><span class="spinner"></span><span class="small muted" id="body-progress">Chargement du corps 3D…</span></div></div>
+        <div class="body-sides"><button type="button" class="chip" data-action="body-side" data-side="front">Face</button><button type="button" class="chip" data-action="body-side" data-side="back">Dos</button></div>
+      </div>
+      <section class="card body-panel" id="body-panel">${bodySummary(S.bodySession, load)}</section>
+      <span class="tiny muted" style="text-align:center">${esc(BODY_CREDIT)}</span>
+    </div>`;
+}
+
+// ───────── Jour de course ─────────
+
+function bibSvg(race, num) {
+  const pin = (x, y) => `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="#9aa3b2" stroke-width="2"/><path d="M${x - 3} ${y + 4} L${x + 16} ${y + 12}" stroke="#9aa3b2" stroke-width="2" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 340 220" width="340" height="220" role="img" aria-label="Dossard ${esc(num || '')}" font-family="'Barlow Condensed','Arial Narrow',sans-serif" style="max-width:100%;height:auto;display:block;filter:drop-shadow(0 12px 24px rgba(0,0,0,.5))">
+    <defs><linearGradient id="bibP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9edf3"/></linearGradient></defs>
+    <path d="M8 10 Q170 2 332 10 L328 212 Q170 218 12 212 Z" fill="url(#bibP)"/>
+    <rect x="8" y="10" width="324" height="44" fill="#ff6b35"/>
+    <text x="24" y="42" font-size="24" font-weight="800" fill="#ffffff" letter-spacing="1">${esc(race.name.toUpperCase())}</text>
+    <text x="316" y="42" text-anchor="end" font-size="18" font-weight="700" fill="#ffffff">${esc(race.date.slice(0, 4))}</text>
+    <text x="170" y="160" text-anchor="middle" font-size="110" font-weight="800" fill="#0b0f17" letter-spacing="2">${esc(num || '— —')}</text>
+    <rect x="8" y="182" width="324" height="30" fill="#0b0f17"/>
+    <text x="170" y="203" text-anchor="middle" font-size="15" font-weight="700" fill="#f5c451" letter-spacing="4">${race.targetTimeS ? `OBJECTIF SUB ${fmtDuration(race.targetTimeS)}` : 'MODE TRANQUILLE · PROFITE'}</text>
+    ${pin(22, 66)}${pin(304, 66)}${pin(22, 170)}${pin(304, 170)}
+  </svg>`;
+}
+
+function viewJourCourse(raceId) {
+  const race = RACES.find(r => r.id === raceId);
+  if (!race) return viewNotFound();
+  const t = today();
+  const bib = S.settings.bibs?.[race.id] ?? '';
+  const plan = pacePlan(race);
+  const won = S.trophies?.get(TROPHIES.find(x => x.cat === 'courses' && x.race === race.id)?.id);
+  const medalT = TROPHIES.find(x => x.cat === 'courses' && x.race === race.id);
+  const j = daysBetween(t, race.date);
+  const w = S.warm;
+  return `
+    <div class="screen race-screen">
+      <header class="top"><a class="back" href="#/" aria-label="Retour">${I.back}</a><span class="eyebrow">${j === 0 ? 'Jour de course' : j === 1 ? 'C’est demain' : j > 0 ? `J-${j}` : 'Course passée'}</span><span style="width:44px"></span></header>
+      <div style="display:flex;flex-direction:column;gap:2px"><h1 class="title" style="font-size:44px;line-height:.95">${esc(race.name)}</h1><span class="small muted">${esc(capital(formatDay(race.date)))}${race.distanceKm ? ` · ${race.distanceKm} km` : ''}</span></div>
+      ${won ? `<a class="won-banner" href="#/trophee/${medalT.id}">${trophyArt(medalT, won, 64)}<span class="grow"><b>Médaille gagnée !</b><span class="tiny muted">${esc(won.detail || 'Touche pour la voir et la retourner')}</span></span>${I.next}</a>` : ''}
+      <div class="bib">${bibSvg(race, bib)}</div>
+      <label class="field"><span class="small muted">Ton numéro de dossard</span><input type="text" inputmode="numeric" maxlength="5" data-action="bib" data-race="${race.id}" value="${esc(bib)}" placeholder="Ex. : 1234"></label>
+      ${plan.length ? `<section style="display:flex;flex-direction:column;gap:8px">
+        <h2 class="section-title">Plan d’allure · Sub ${fmtDuration(race.targetTimeS)}</h2>
+        <div class="pace-table" role="table" aria-label="Plan d’allure kilomètre par kilomètre">
+          <div role="row" class="pt-head"><span role="columnheader">Km</span><span role="columnheader">Allure</span><span role="columnheader">Passage</span></div>
+          ${plan.map(p => `<div role="row" class="${p.km === 1 || p.km === plan.length ? 'pt-key' : ''}"><span role="cell" class="num">${p.km}</span><span role="cell" class="num">${fmtPace(p.pace)}/km</span><span role="cell" class="num">${fmtDuration(p.cum)}</span></div>`).join('')}
+        </div>
+        <span class="tiny muted">1ᵉʳ km 5 s plus lent pour ne pas partir trop vite, dernier km 5 s plus vite : tout donner.</span>
+      </section>` : ''}
+      <section class="card" style="gap:10px">
+        <div class="row-between"><h2 class="h2" style="margin:0;font-size:24px">Échauffement</h2><span class="num muted">${RACE_WARMUP.reduce((s, x) => s + x.min, 0)} min</span></div>
+        <div class="list">${RACE_WARMUP.map((x, i) => `<div class="item warm-step ${w && w.idx === i ? 'on' : ''} ${w && w.idx > i ? 'done' : ''}"><span class="grow"><span>${esc(x.label)}</span><span class="tiny muted">${esc(x.tip)}</span></span><span class="num" style="font-size:20px" ${w && w.idx === i ? 'id="warm-left"' : ''}>${x.min}:00</span></div>`).join('')}</div>
+        <button type="button" class="btn ${w ? '' : 'primary'} block" data-action="warm-toggle">${w ? 'Arrêter le minuteur' : `${I.play} Lancer l’échauffement`}</button>
+        <span class="tiny muted">À lancer 25 min avant le départ. Un bip à chaque étape.</span>
+      </section>
+      <section class="list bordered" aria-label="Conseils">${raceTips(race).map(x => `<div class="item"><span class="small">${esc(x)}</span></div>`).join('')}</section>
+    </div>`;
+}
+
+function startWarm() {
+  S.warm = { idx: 0, end: Date.now() + RACE_WARMUP[0].min * 60000 };
+  beep();
+  clearInterval(startWarm.timer);
+  startWarm.timer = setInterval(() => {
+    const w = S.warm;
+    if (!w) { clearInterval(startWarm.timer); return; }
+    const left = (w.end - Date.now()) / 1000;
+    if (left <= 0) {
+      beep();
+      if (w.idx >= RACE_WARMUP.length - 1) { S.warm = null; toast('Échauffement terminé : place-toi, c’est l’heure !', 5000); }
+      else { w.idx++; w.end = Date.now() + RACE_WARMUP[w.idx].min * 60000; }
+      if (location.hash.startsWith('#/course/')) render();
+      return;
+    }
+    const el = document.getElementById('warm-left');
+    if (el) el.textContent = fmtDuration(Math.ceil(left));
+  }, 500);
 }
 
 // Dessin d'un trophée : médaille de course personnalisée pour les courses, badge sinon.
@@ -544,6 +876,11 @@ function trophyCtx() {
 }
 
 const fmtDateLong = (d) => capital(formatDay(d, { withDow: false })) + ` ${d.slice(0, 4)}`;
+
+function cardRow() {
+  const a = athleteStats(athleteCtx());
+  return `<a class="item" href="#/carte"><span class="gold-c" style="display:inline-flex">${I.user}</span><span class="grow"><span>Ma carte d’athlète</span><span class="tiny muted">Rang ${esc(a.rank.name)} · ${a.overall}</span></span>${I.next}</a>`;
+}
 
 function trophyRow() {
   const n = S.trophies?.size ?? 0;
@@ -912,6 +1249,7 @@ function viewFin(id) {
       <header class="top" style="align-items:center"><span class="eyebrow">Séance terminée</span><a class="back" href="#/" aria-label="Fermer" style="margin:0 -12px 0 0">${I.close}</a></header>
       <div style="display:flex;flex-direction:column;gap:4px"><h1 class="title">${esc(w.title)}</h1><span class="small muted">${esc(capital(formatDay(w.date)))} · ${fmtDuration(((w.endedAt ?? Date.now()) - w.startedAt) / 1000)}</span></div>
       ${hero}
+      ${debriefBlock(renfoDebrief(w, S.workouts))}
       <section class="stats3">
         <div><span class="lbl">Séries</span><span class="val">${w.sets.length}</span></div>
         <div><span class="lbl">Exercices</span><span class="val">${byEx.length}</span></div>
@@ -981,7 +1319,7 @@ function viewPerfs() {
           <button type="button" data-action="perf-tab" data-tab="muscu" aria-pressed="${!course}" ${!course ? 'style="background:var(--lift);color:#1a0802"' : ''}>Renfo</button>
         </div>
       </header>
-      <section class="list bordered">${trophyRow()}</section>
+      <section class="list bordered">${cardRow()}${trophyRow()}<a class="item" href="#/corps/bilan"><span class="coach-c" style="display:inline-flex">${I.body}</span><span class="grow"><span>Mon corps sur 4 semaines</span><span class="tiny muted">Les muscles que tu as le plus travaillés, en 3D</span></span>${I.next}</a></section>
       ${body}
     </div>`;
 }
@@ -1404,7 +1742,10 @@ async function render() {
       break;
     }
     case 'fin': html = viewFin(arg); break;
-    case 'corps': html = viewCorps(arg); break;
+    case 'corps': html = arg === 'bilan' ? viewCorpsBilan(arg2) : viewCorps(arg); break;
+    case 'carte': html = viewCarte(); break;
+    case 'fantome': html = viewFantome(arg, arg2); break;
+    case 'course': html = viewJourCourse(arg); break;
     case 'trophees': html = viewTrophees(arg); nav = 'perfs'; break;
     case 'trophee': html = viewTrophee(arg, arg2); break;
     case 'objectif': html = viewObjectif(arg); nav = 'perfs'; break;
@@ -1425,6 +1766,8 @@ async function render() {
   navEl.hidden = !nav;
   if (nav) navEl.innerHTML = navHtml(nav);
   if (route === 'corps') mountCorps();
+  if (route === 'carte') mountHolo();
+  if (route === 'fantome') startGhost();
   tick();
 }
 
@@ -1524,6 +1867,10 @@ document.addEventListener('click', async (e) => {
     case 'body-side': body3dModule?.viewSide(el.dataset.side); break;
     case 'trophy-share': shareTrophy(el.dataset.id); break;
     case 'medal-flip': el.classList.toggle('flipped'); break;
+    case 'tilt-enable': enableTilt(); break;
+    case 'card-share': shareCard(); break;
+    case 'ghost-replay': startGhost(); break;
+    case 'warm-toggle': if (S.warm) { S.warm = null; clearInterval(startWarm.timer); } else startWarm(); render(); break;
 
     case 'strava-connect': await strava.connect(); break;
     case 'strava-sync': runSync(true); render(); break;
@@ -1696,6 +2043,18 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.action === 'card-name') {
+    S.settings.cardName = el.value.trim().slice(0, 18);
+    await db.set('settings', S.settings);
+    render();
+    return;
+  }
+  if (el.dataset.action === 'bib') {
+    S.settings.bibs = { ...(S.settings.bibs ?? {}), [el.dataset.race]: el.value.replace(/\D/g, '').slice(0, 5) };
+    await db.set('settings', S.settings);
+    render();
+    return;
+  }
   if (el.dataset.action === 'move') {
     const s = sessionsWithMoves(S.moves).find(x => x.id === el.dataset.id);
     const original = s.movedFrom ?? s.date;

@@ -415,3 +415,29 @@ test('médaille de course : record perso détecté au jour de la course', () => 
   const fast = run('b', '2026-12-20', 8.1, 40);
   assert.equal(evaluateTrophies({ ...ctx, activities: [slow, fast, race] }).get('fin-defi').race.pr, false);
 });
+
+import { athleteStats, runDebrief, pacePlan, decodePolyline, trackPath, ghostsFor, bodyLoadOver, parsePace } from '../public/js/hybrid.js';
+
+test('hybride : carte d’athlète, stats bornées et rang', () => {
+  const acts = [run('a', '2027-02-01', 8, 44), run('b', '2027-02-15', 12, 70)];
+  const a = athleteStats({ activities: acts, workouts: [], sessions: allSessions(), doneFor: () => false, vma: 13, trophies: new Map(), today: '2027-02-20' });
+  for (const v of Object.values(a.stats)) assert.ok(v >= 1 && v <= 99);
+  assert.ok(a.rank.name && a.overall >= 1);
+});
+
+test('hybride : plan d’allure, polyline, fantômes, débrief, corps 4 semaines', () => {
+  const plan = pacePlan({ distanceKm: 10, targetTimeS: 3000 });
+  assert.equal(plan.length, 10);
+  assert.equal(Math.round(plan[9].cum), 3000);
+  assert.equal(plan[0].pace, 305);
+  assert.deepEqual(decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@').map(p => p.map(x => +x.toFixed(3))), [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+  assert.ok(trackPath({ polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' }).gps);
+  assert.ok(!trackPath({}).gps);
+  assert.deepEqual(parsePace('6:41–7:20'), [401, 440]);
+  const acts = [run('a', '2027-02-01', 8, 44), run('b', '2027-02-15', 8.1, 42)];
+  assert.ok(ghostsFor(acts[1], acts, '2027-02-16').some(g => g.id === 'pr'));
+  assert.ok(runDebrief(acts[1], null, acts).length >= 1);
+  const sessions = allSessions();
+  const load = bodyLoadOver(sessions, (s) => s.date >= '2027-02-01' && s.date <= '2027-02-28', '2027-02-01', '2027-02-28');
+  assert.ok(load.count > 0 && Object.values(load.muscles).every(v => v >= 1 && v <= 3));
+});

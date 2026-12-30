@@ -103,7 +103,9 @@ export async function sync({ force = false } = {}) {
   // Les courses ajoutées à la main ne comptent pas : seule la dernière activité Strava sert de repère.
   const newest = known.filter(a => !a.manual).reduce((m, a) => Math.max(m, Date.parse(a.start_date_local)), 0);
   // Depuis la dernière activité connue (−2 jours de marge), sinon les 120 derniers jours.
-  const after = Math.floor((newest ? newest - 2 * 86_400_000 : Date.now() - 120 * 86_400_000) / 1000);
+  // Une fois : on relit les 120 derniers jours pour récupérer les tracés GPS (fantôme).
+  const backfill = !(await db.get('polylineV1'));
+  const after = Math.floor((newest && !backfill ? newest - 2 * 86_400_000 : Date.now() - 120 * 86_400_000) / 1000);
 
   let added = 0;
   for (let page = 1; page <= 10; page++) {
@@ -112,11 +114,12 @@ export async function sync({ force = false } = {}) {
     if (res.status === 429) throw new Error('Strava limite les requêtes. Réessaie dans 15 minutes.');
     if (!res.ok) throw new Error('Synchronisation Strava impossible pour le moment.');
     const batch = await res.json();
-    const slim = batch.map(a => Object.fromEntries(KEEP.map(k => [k, a[k]])));
+    const slim = batch.map(a => ({ ...Object.fromEntries(KEEP.map(k => [k, a[k]])), polyline: a.map?.summary_polyline ?? null }));
     await db.putMany('activities', slim);
     added += slim.length;
     if (batch.length < 100) break;
   }
   await db.set('lastSync', Date.now());
+  if (backfill) await db.set('polylineV1', true);
   return { connected: true, added };
 }
