@@ -16,10 +16,11 @@ import { EQUIPMENT, DEFAULT_OWNED, gearName, gearFor, renfoExtras, ALTERNATIVES,
 import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies, raceGoalHit } from './trophies.js';
 import { badgeSvg, TIER_NAMES, TIER_COLORS } from './badge.js';
 import { raceMedalSvg } from './racemedal.js';
+import { athleteCardSvg, CARD_TIERS } from './athletecard.js';
 import { athleteStats, STAT_INFO, runDebrief, renfoDebrief, pacePlan, RACE_WARMUP, raceTips, raceOfDay, trackPath, ghostsFor, bodyLoadOver } from './hybrid.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -281,6 +282,7 @@ function viewToday() {
   return `
     <div class="screen">
       ${topBar(esc(formatDay(t)), 'Aujourd’hui')}
+      ${homeCard()}
       ${info ? lane(mondayOf(t)) : ''}
       ${hero}
       <section aria-label="La suite" class="list bordered">${rows.join('')}</section>
@@ -450,52 +452,23 @@ function debriefBlock(lines) {
 
 // ───────── Carte d'athlète ─────────
 
-const CARD_METAL = {
-  bronze: ['#f6c08f', '#8a4519', '#e09a63', '#3d1a05'],
-  silver: ['#f7f9fc', '#7e8899', '#e3e8ef', '#2b323e'],
-  gold: ['#ffeaa3', '#8f5a0b', '#f7d26a', '#3d2602'],
-  platine: ['#effdff', '#4fc6dc', '#e3dcff', '#2c2f7a'],
-  legend: ['#fff1b8', '#b47d14', '#ffd76b', '#05070c'],
-};
-
 function athleteCtx() {
   return { ...trophyCtx(), vma: getVma(), trophies: S.trophies ?? new Map() };
 }
 
-function cardSvg(a, name, fontFace = '') {
-  const m = CARD_METAL[a.rank.tier];
-  const legend = a.rank.tier === 'legend';
-  const ink = legend ? '#ffd76b' : '#0b0f17';
-  const F = "'Barlow Condensed','Arial Narrow',sans-serif";
-  const stat = (s, i) => {
-    const x = i % 2 ? 168 : 40, y = 300 + Math.floor(i / 2) * 34;
-    return `<text x="${x}" y="${y}" font-size="30" font-weight="800" fill="${ink}">${a.stats[s.id]}</text><text x="${x + 44}" y="${y}" font-size="20" font-weight="700" fill="${ink}" fill-opacity=".75" letter-spacing="1.5">${s.label}</text>`;
-  };
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" width="300" height="420" font-family="${F}" role="img" aria-label="Carte d’athlète : ${a.overall}, rang ${a.rank.name}" style="display:block">
-    ${fontFace ? `<style>${fontFace}</style>` : ''}
-    <defs>
-      <linearGradient id="cardM" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${m[0]}"/><stop offset=".35" stop-color="${m[1]}"/><stop offset=".6" stop-color="${m[2]}"/><stop offset="1" stop-color="${m[3]}"/></linearGradient>
-      <linearGradient id="cardF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${legend ? '#2a2f3e' : '#ffffff'}" stop-opacity="${legend ? 1 : .55}"/><stop offset="1" stop-color="${legend ? '#05070c' : '#ffffff'}" stop-opacity="${legend ? 1 : .05}"/></linearGradient>
-      <clipPath id="cardC"><path d="M150 6 L288 40 V340 Q288 380 150 414 Q12 380 12 340 V40 Z"/></clipPath>
-    </defs>
-    <path d="M150 6 L288 40 V340 Q288 380 150 414 Q12 380 12 340 V40 Z" fill="url(#cardM)"/>
-    <path d="M150 18 L276 49 V336 Q276 370 150 401 Q24 370 24 336 V49 Z" fill="url(#cardF)" stroke="${ink}" stroke-opacity=".35" stroke-width="1.5"/>
-    <g clip-path="url(#cardC)" opacity=".12" stroke="${ink}" stroke-width="1">${Array.from({ length: 14 }, (_, i) => `<path d="M${-40 + i * 30} 420 L${120 + i * 30} 0"/>`).join('')}</g>
-    <text x="44" y="98" font-size="72" font-weight="800" fill="${ink}">${a.overall}</text>
-    <text x="46" y="124" font-size="20" font-weight="800" letter-spacing="2" fill="${ink}">${esc(a.rank.name.toUpperCase())}</text>
-    <g transform="translate(176 62)" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="44" cy="10" r="9" fill="${ink}" stroke="none"/>
-      <path d="M40 24 L30 58 L48 78 L40 108 M30 58 L10 96 M38 34 L62 46 L78 34 M38 34 L18 46 L4 40"/>
-      <path d="M66 86 H96 M70 78 V94 M92 78 V94" stroke-width="6"/>
-    </g>
-    <rect x="40" y="188" width="220" height="2" fill="${ink}" fill-opacity=".45"/>
-    <text x="150" y="224" text-anchor="middle" font-size="32" font-weight="800" letter-spacing="1" fill="${ink}">${esc(name.toUpperCase().slice(0, 18))}</text>
-    <text x="150" y="250" text-anchor="middle" font-size="14" font-weight="700" letter-spacing="4" fill="${ink}" fill-opacity=".7">ATHLÈTE HYBRIDE · 2027</text>
-    <rect x="40" y="264" width="220" height="2" fill="${ink}" fill-opacity=".45"/>
-    ${STAT_INFO.map(stat).join('')}
-    <line x1="150" y1="276" x2="150" y2="372" stroke="${ink}" stroke-opacity=".35"/>
-    <text x="150" y="398" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="4" fill="${ink}" fill-opacity=".7">HYBRID</text>
-  </svg>`;
+function homeCard() {
+  const a = athleteStats(athleteCtx());
+  const toNext = a.next ? a.next.min - a.overall : 0;
+  const best = STAT_INFO.reduce((b, x) => (a.stats[x.id] > a.stats[b.id] ? x : b));
+  return `<a class="home-card ${a.rank.tier}" href="#/carte" aria-label="Ma carte d’athlète : rang ${esc(a.rank.name)}, ${a.overall}">
+      <span class="home-card-art">${athleteCardSvg(a, S.settings.cardName || 'Athlète', { width: 112 })}</span>
+      <span class="grow" style="display:flex;flex-direction:column;gap:6px;min-width:0">
+        <span class="eyebrow" style="color:${TIER_COLORS[a.rank.tier] ?? 'var(--gold)'}">Ma carte · ${esc(CARD_TIERS[a.rank.tier].name)}</span>
+        <span class="h2" style="font-size:30px;line-height:1">Rang ${esc(a.rank.name)} <span class="num" style="opacity:.7">${a.overall}</span></span>
+        ${a.next ? `<span class="rank-bar"><span style="width:${Math.round(100 * (a.overall - a.rank.min) / (a.next.min - a.rank.min))}%"></span></span><span class="tiny muted">Encore ${toNext} pt${toNext > 1 ? 's' : ''} pour la carte ${esc(CARD_TIERS[a.next.tier].name.toLowerCase())}</span>` : '<span class="tiny muted">Carte maximale : légende du sport hybride.</span>'}
+        <span class="tiny muted">Point fort : ${esc(best.name.toLowerCase())} (${a.stats[best.id]})</span>
+      </span>
+    </a>`;
 }
 
 function viewCarte() {
@@ -506,7 +479,7 @@ function viewCarte() {
     <div class="screen card-screen">
       <header class="top"><a class="back" href="#/perfs" aria-label="Retour">${I.back}</a><span class="eyebrow">Ma carte d’athlète</span><span style="width:44px"></span></header>
       <div class="holo-stage" id="holo-stage">
-        <div class="holo-card ${a.rank.tier}" id="holo-card">${cardSvg(a, name)}<span class="holo-sheen" aria-hidden="true"></span><span class="holo-glare" aria-hidden="true"></span></div>
+        <div class="holo-card ${a.rank.tier}" id="holo-card">${athleteCardSvg(a, name, { width: 316 })}<span class="holo-sheen" aria-hidden="true"></span><span class="holo-glare" aria-hidden="true"></span></div>
       </div>
       <button type="button" class="btn-ghost" data-action="tilt-enable" style="min-height:44px;font-size:14px">Activer l’effet holographique (incline ton iPhone)</button>
       <section class="card" style="gap:10px">
@@ -580,13 +553,13 @@ async function shareCard() {
     const bg = g.createRadialGradient(W / 2, 820, 60, W / 2, 820, 1100);
     bg.addColorStop(0, '#1f2a44'); bg.addColorStop(0.6, '#0a0e17'); bg.addColorStop(1, '#06080d');
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    const img = await svgToImage(cardSvg(a, S.settings.cardName || 'Athlète', await badgeFontFace()).replace('width="300" height="420"', 'width="780" height="1092"'));
-    g.drawImage(img, (W - 780) / 2, 300, 780, 1092);
+    const img = await svgToImage(athleteCardSvg(a, S.settings.cardName || 'Athlète', { width: 760, fontFace: await badgeFontFace() }));
+    g.drawImage(img, (W - 760) / 2, 290, 760, Math.round(760 * 456 / 316));
     await document.fonts.load('800 64px "Barlow Condensed"').catch(() => {});
     g.textAlign = 'center';
     g.fillStyle = '#f5c451'; g.font = '700 40px "DM Sans", sans-serif'; g.fillText('MA CARTE D’ATHLÈTE', W / 2, 220);
-    g.fillStyle = '#eef2f8'; g.font = '800 72px "Barlow Condensed", sans-serif'; g.fillText(`RANG ${a.rank.name.toUpperCase()} · ${a.overall}`, W / 2, 1530);
-    g.fillStyle = '#8b98ad'; g.font = '500 38px "DM Sans", sans-serif'; g.fillText('Course · Renfo · Foot · HYROX', W / 2, 1600);
+    g.fillStyle = '#eef2f8'; g.font = '800 72px "Barlow Condensed", sans-serif'; g.fillText(`RANG ${a.rank.name.toUpperCase()} · ${a.overall}`, W / 2, 1450);
+    g.fillStyle = '#8b98ad'; g.font = '500 38px "DM Sans", sans-serif'; g.fillText('Course · Renfo · Foot · HYROX', W / 2, 1520);
     g.fillStyle = '#eef2f8'; g.font = '800 64px "Barlow Condensed", sans-serif'; g.fillText('HYBRID', W / 2, 1780);
     await shareBlob(await new Promise(ok => c.toBlob(ok, 'image/png')), 'carte-athlete.png', 'Ma carte d’athlète');
   } catch (e) { if (e?.name !== 'AbortError') toast('Impossible de créer l’image'); }

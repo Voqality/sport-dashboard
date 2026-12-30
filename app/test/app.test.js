@@ -441,3 +441,14 @@ test('hybride : plan d’allure, polyline, fantômes, débrief, corps 4 semaines
   const load = bodyLoadOver(sessions, (s) => s.date >= '2027-02-01' && s.date <= '2027-02-28', '2027-02-01', '2027-02-28');
   assert.ok(load.count > 0 && Object.values(load.muscles).every(v => v >= 1 && v <= 3));
 });
+
+import { athleteCardSvg } from '../public/js/athletecard.js';
+
+test('carte d’athlète : 5 paliers, diamants seulement en légende', () => {
+  const st = { vit: 50, end: 50, for: 50, exp: 50, reg: 50, men: 50 };
+  for (const tier of ['bronze', 'silver', 'gold', 'platine', 'legend']) {
+    const svg = athleteCardSvg({ stats: st, overall: 50, rank: { name: 'X', tier } }, 'Moi');
+    assert.match(svg, /^<svg[\s\S]*<\/svg>$/);
+    assert.equal(svg.includes('#2a1a02'), tier === 'legend');
+  }
+});
