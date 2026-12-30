@@ -6,7 +6,7 @@ import {
   sessionsOfWeek, sessionsOn, sessionsWithMoves, nextSession, formatDay, dowShort, dayNum, setVma, getVma, VMA_DEFAULT,
 } from './plan.js';
 import { RACES } from './plan.js';
-import { seasonPaces } from './season2027.js';
+import { seasonPaces, SEASON_START } from './season2027.js';
 import {
   fmtPace, fmtDuration, fmtKm, fmtKg, paceOf, isRun, activityDay, matchWorkout, assignRuns,
   suggestLoad, nextSetLoad, liftRecords, newRecords, setLabel, weeklyKm, runRecords, predictRace,
@@ -17,10 +17,10 @@ import { TROPHIES, CATEGORIES, trophyById, evaluateTrophies, newTrophies, raceGo
 import { badgeSvg, TIER_NAMES, TIER_COLORS } from './badge.js';
 import { raceMedalSvg } from './racemedal.js';
 import { athleteCardSvg, CARD_TIERS } from './athletecard.js';
-import { athleteStats, STAT_INFO, runDebrief, renfoDebrief, pacePlan, RACE_WARMUP, raceTips, raceOfDay, trackPath, ghostsFor, bodyLoadOver } from './hybrid.js';
+import { athleteStats, RANKS, STAT_INFO, runDebrief, renfoDebrief, pacePlan, RACE_WARMUP, raceTips, raceOfDay, trackPath, ghostsFor, bodyLoadOver } from './hybrid.js';
 import { RECIPES, TAGS, AISLES, MEAL_TYPES, DEFAULT_NEEDS, recipeById, buildShoppingList, shoppingListText, fmtQty, generateMenu, swapRecipe } from './recipes.js';
 
-const VERSION = '2.7.0';
+const VERSION = '2.8.0';
 const appEl = document.getElementById('app');
 const navEl = document.getElementById('nav');
 const toastEl = document.getElementById('toast');
@@ -262,7 +262,7 @@ function viewToday() {
         <span class="small muted">${t > PLAN_START ? 'Récupère : 2 ou 3 footings faciles de 30 min, du renfo léger si tu as envie. Rien d’intense.' : 'D’ici là : un footing facile de 30 min ou un renfo léger, sans forcer.'}</span>
         ${first ? `<div class="list"><div class="item"><span><span class="muted">1ʳᵉ séance</span> · ${esc(first.title)}</span><span class="num run-c" style="font-size:18px;white-space:nowrap">${esc(formatDay(first.date, { short: true }))}</span></div></div>` : ''}
       </section>`
-      : `<section class="card"><span class="tag race">Saison terminée</span><h2 class="h2">Bravo pour ta saison !</h2><span class="small muted">Tes résultats sont dans Perfs. On prépare la suite avec le coach.</span></section>`;
+      : `<section class="card"><span class="tag race">Saison terminée</span><h2 class="h2">Bravo pour ta saison !</h2><span class="small muted">Revis ta saison en 7 écrans, puis on prépare la suite avec le coach.</span><a class="btn primary block" href="#/bilan-saison" data-action="wrap-open">Voir mon bilan de saison</a></section>`;
   } else if (main) {
     hero = sessionCard(main);
   } else {
@@ -270,6 +270,7 @@ function viewToday() {
   }
 
   const rows = [];
+  if (t > '2027-10-31' && t <= '2027-12-31') rows.push(`<a class="item" href="#/bilan-saison" data-action="wrap-open"><span class="gold-c" style="display:inline-flex">${I.trophy}</span><span class="grow"><span>Ton bilan de saison est prêt</span><span class="tiny muted">Km, records, médailles, évolution de ta carte</span></span>${I.next}</a>`);
   const rd = raceOfDay(t);
   if (rd) rows.push(`<a class="item race-day-row" href="#/course/${rd.id}"><span class="dot race" style="border-radius:50%"></span><span class="grow"><span>${rd.date === t ? 'C’est le jour J !' : 'Course demain'} · ${esc(rd.name)}</span><span class="tiny muted">Dossard, plan d’allure, échauffement minuté</span></span>${I.next}</a>`);
   for (const s of todays.filter(s => s !== main)) rows.push(rowSession(s, 'Aujourd’hui'));
@@ -441,6 +442,141 @@ function showBodyPanel(info) {
   const load = S.bodyLoadCur ?? bodyLoad(S.bodySession);
   panel.innerHTML = info ? bodyFiche(info, load) : bodySummary(S.bodySession, load);
   if (info) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ───────── Montée de palier de la carte ─────────
+
+const TIER_ORDER = ['bronze', 'silver', 'gold', 'platine', 'legend'];
+
+/** Nouveau palier depuis la dernière visite ? Au premier lancement on note le palier sans fête. */
+function checkTierUp() {
+  const a = athleteStats(athleteCtx());
+  const cur = TIER_ORDER.indexOf(a.rank.tier);
+  const prev = S.settings.cardTier ? TIER_ORDER.indexOf(S.settings.cardTier) : -1;
+  if (cur === prev) return false;
+  const hist = S.settings.cardHistory ?? [];
+  S.settings.cardTier = a.rank.tier;
+  if (cur > prev && !hist.some(h => h.tier === a.rank.tier)) hist.push({ date: today(), tier: a.rank.tier, overall: a.overall });
+  S.settings.cardHistory = hist;
+  db.set('settings', S.settings);
+  if (prev === -1 || cur < prev) return false;
+  S.tierUp = { from: TIER_ORDER[prev], to: a.rank.tier };
+  location.hash = '#/palier';
+  return true;
+}
+
+function viewPalier() {
+  const a = athleteStats(athleteCtx());
+  const up = S.tierUp ?? { from: TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(a.rank.tier) - 1)], to: a.rank.tier };
+  const name = S.settings.cardName || 'Athlète';
+  const oldRank = RANKS.find(r => r.tier === up.from);
+  const oldA = { ...a, overall: (S.settings.cardHistory ?? []).find(h => h.tier === up.from)?.overall ?? (oldRank.min || 30), rank: oldRank };
+  const oldSvg = athleteCardSvg(oldA, name, { width: 280 });
+  // 8 éclats en éventail depuis le centre de la carte
+  const B = [[0, 0], [50, 0], [100, 0], [100, 45], [100, 100], [50, 100], [0, 100], [0, 45]];
+  const shards = B.map((p, i) => {
+    const q = B[(i + 1) % B.length];
+    const cx = (50 + p[0] + q[0]) / 3, cy = (45 + p[1] + q[1]) / 3;
+    const dx = (cx - 50) * 9, dy = (cy - 45) * 9;
+    return `<span class="shard" style="clip-path:polygon(50% 45%, ${p[0]}% ${p[1]}%, ${q[0]}% ${q[1]}%);--tx:${dx.toFixed(0)}px;--ty:${(dy + 60).toFixed(0)}px;--rot:${((i % 2 ? 1 : -1) * (20 + i * 9))}deg">${oldSvg}</span>`;
+  }).join('');
+  return `
+    <div class="screen no-nav tierup ${a.rank.tier}">
+      <span class="tierup-flash" aria-hidden="true"></span>
+      <span class="unlock-eyebrow">Nouveau palier</span>
+      <div class="tierup-stage">
+        <div class="tierup-old" aria-hidden="true">${shards}</div>
+        <div class="tierup-new">${athleteCardSvg(a, name, { width: 280 })}</div>
+      </div>
+      <div class="tierup-text">
+        <h1 class="unlock-title">Carte ${esc(CARD_TIERS[a.rank.tier].name)}</h1>
+        <p class="unlock-text">Rang ${esc(oldRank.name)} → <b>${esc(a.rank.name)}</b>. ${a.next ? `Prochain palier : ${esc(CARD_TIERS[a.next.tier].name.toLowerCase())} à ${a.next.min}.` : 'Tu as atteint le sommet : la carte légende.'}</p>
+      </div>
+      <div class="unlock-actions">
+        <button type="button" class="btn-gold" data-action="card-share">${I.share} Partager en story</button>
+        <a class="btn-ghost" href="#/carte">Voir ma carte</a>
+      </div>
+    </div>`;
+}
+
+// ───────── Bilan de saison façon « Wrapped » ─────────
+
+function seasonRecap() {
+  const t = today();
+  const from = SEASON_START, to = t < '2027-10-31' ? t : '2027-10-31';
+  const runs = S.activities.filter(a => isRun(a) && a.distance > 0 && activityDay(a) >= from && activityDay(a) <= to);
+  const km = runs.reduce((s, a) => s + a.distance, 0) / 1000;
+  const hours = runs.reduce((s, a) => s + (a.moving_time || 0), 0) / 3600;
+  const longest = runs.reduce((b, a) => (!b || a.distance > b.distance ? a : b), null);
+  const fast = runs.filter(a => a.distance >= 5000).reduce((b, a) => (!b || paceOf(a) < paceOf(b) ? a : b), null);
+  const months = {};
+  runs.forEach(a => { const m = activityDay(a).slice(0, 7); months[m] = (months[m] ?? 0) + a.distance / 1000; });
+  const bestMonth = Object.entries(months).sort((x, y) => y[1] - x[1])[0];
+  const wk = S.workouts.filter(w => w.endedAt && w.date >= from && w.date <= to).sort((x, y) => x.startedAt - y.startedAt);
+  let recs = 0;
+  wk.forEach(w => { recs += newRecords(w, S.workouts.filter(x => x.endedAt && x.startedAt < w.startedAt)).length; });
+  const sets = wk.reduce((s, w) => s + w.sets.length, 0);
+  const sessions = sessionsWithMoves(S.moves);
+  const foot = sessions.filter(s => s.sport === 'foot' && s.date >= from && s.date <= to && doneFor(s)).length;
+  const medals = TROPHIES.filter(x => x.cat === 'courses' && S.trophies?.get(x.id)?.date >= from);
+  const trophies = [...(S.trophies?.values() ?? [])].filter(w => w.date >= from).length;
+  return { from, to, done: t > '2027-10-31', runs: runs.length, km, hours, longest, fast, bestMonth, renfos: wk.length, sets, recs, foot, medals, trophies };
+}
+
+const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+function viewBilanSaison() {
+  const r = seasonRecap();
+  const a = athleteStats(athleteCtx());
+  const hist = (S.settings.cardHistory ?? []).filter(h => TIER_ORDER.includes(h.tier));
+  const reached = TIER_ORDER.slice(0, TIER_ORDER.indexOf(a.rank.tier) + 1);
+  const name = S.settings.cardName || 'Athlète';
+  const n = (v, d = 0) => v.toFixed(d).replace('.', ',');
+  const slides = [
+    `<div class="wslide w-intro"><span class="weyebrow">${r.done ? 'C’est fini' : 'Aperçu en cours de saison'}</span><h1 class="wbig">Ta saison<br>2027</h1><p class="wtext">Du 25 janvier au ${r.done ? '31 octobre' : formatDay(r.to, { withDow: false })}. Course, renfo, foot, HYROX : voilà ce que tu as construit.</p><span class="tiny muted">Touche à droite pour avancer</span></div>`,
+    `<div class="wslide w-km"><span class="weyebrow">Tu as couru</span><span class="wnum run-c">${n(r.km)}<small> km</small></span><p class="wtext">${r.runs} sorties, ${n(r.hours)} heures en mouvement.${r.km >= 42.195 ? ` Soit ${n(r.km / 42.195, 1)} marathons.` : ''}</p>${r.bestMonth ? `<p class="wtext">Ton plus gros mois : <b>${MONTHS_FR[+r.bestMonth[0].slice(5) - 1]}</b>, ${n(r.bestMonth[1])} km.</p>` : ''}</div>`,
+    `<div class="wslide w-best"><span class="weyebrow">Tes sommets</span>${r.longest ? `<div class="wpair"><span class="wnum">${fmtKm(r.longest.distance)}<small> km</small></span><span class="wtext">Ta plus longue sortie, le ${formatDay(activityDay(r.longest), { withDow: false })}.</span></div>` : ''}${r.fast ? `<div class="wpair"><span class="wnum gold-c">${fmtPace(paceOf(r.fast))}<small>/km</small></span><span class="wtext">Ta meilleure allure sur 5 km ou plus.</span></div>` : ''}${!r.longest ? '<p class="wtext">Tes sorties apparaîtront ici.</p>' : ''}</div>`,
+    `<div class="wslide w-renfo"><span class="weyebrow">Côté force</span><span class="wnum lift-c">${r.renfos}<small> renfos</small></span><p class="wtext">${r.sets} séries au total${r.recs ? ` et <b>${r.recs} record${r.recs > 1 ? 's' : ''}</b> battu${r.recs > 1 ? 's' : ''}` : ''}.${r.foot ? ` Plus ${r.foot} séance${r.foot > 1 ? 's' : ''} de foot.` : ''}</p></div>`,
+    `<div class="wslide w-medals"><span class="weyebrow">Tes médailles</span>${r.medals.length ? `<div class="wmedals">${r.medals.map(x => `<span class="wmedal">${trophyArt(x, S.trophies.get(x.id), 92)}<span class="tiny">${esc(x.name)}</span></span>`).join('')}</div>` : '<p class="wtext">Pas encore de course terminée cette saison.</p>'}<p class="wtext"><b>${r.trophies}</b> trophée${r.trophies > 1 ? 's' : ''} débloqué${r.trophies > 1 ? 's' : ''} sur ${TROPHIES.length}.</p></div>`,
+    `<div class="wslide w-card"><span class="weyebrow">Ta carte a évolué</span><div class="wcards">${reached.map((tier, i) => { const rk = RANKS.find(x => x.tier === tier); const last = i === reached.length - 1; return `<span class="wcard ${last ? 'last' : ''}" style="--i:${i}">${athleteCardSvg(last ? a : { ...a, overall: hist.find(h => h.tier === tier)?.overall ?? (rk.min || 30), rank: rk }, name, { width: last ? 150 : 74 })}</span>`; }).join('')}</div><p class="wtext">${reached.length > 1 ? `Du bronze à <b>${esc(CARD_TIERS[a.rank.tier].name.toLowerCase())}</b>` : 'Carte bronze'}, rang <b>${esc(a.rank.name)}</b> · ${a.overall}.${hist.length > 1 ? ` Dernier palier atteint le ${formatDay(hist[hist.length - 1].date, { withDow: false })}.` : ''}</p></div>`,
+    `<div class="wslide w-end"><span class="weyebrow">La suite</span><h1 class="wbig">Récupère.<br>Reviens plus fort.</h1><p class="wtext">${r.done ? '3 semaines de récupération t’attendent dans le plan, puis on prépare 2028 avec le coach.' : 'Le bilan complet sera prêt après le 10 km de Cholet.'}</p><button type="button" class="btn-gold" data-action="wrap-share">${I.share} Partager mon bilan</button></div>`,
+  ];
+  const i = Math.min(S.wrapIdx ?? 0, slides.length - 1);
+  return `
+    <div class="screen no-nav wrapped">
+      <div class="wbars">${slides.map((_, k) => `<span class="${k < i ? 'done' : k === i ? 'on' : ''}"></span>`).join('')}</div>
+      <a class="back wclose" href="#/" aria-label="Fermer">${I.close}</a>
+      <div class="wstage" aria-live="polite">${slides[i]}</div>
+      <button type="button" class="wnav wprev" data-action="wrap-prev" aria-label="Précédent" ${i === 0 ? 'disabled' : ''}></button>
+      <button type="button" class="wnav wnext" data-action="wrap-next" aria-label="Suivant" ${i === slides.length - 1 ? 'disabled' : ''}></button>
+    </div>`;
+}
+
+async function shareRecap() {
+  toast('Création de l’image…');
+  try {
+    const r = seasonRecap();
+    const a = athleteStats(athleteCtx());
+    const W = 1080, H = 1920;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#1b1440'); bg.addColorStop(0.5, '#0b0f1c'); bg.addColorStop(1, '#2a1406');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    await document.fonts.load('800 100px "Barlow Condensed"').catch(() => {});
+    g.textAlign = 'center';
+    g.fillStyle = '#f5c451'; g.font = '700 40px "DM Sans", sans-serif'; g.fillText('MA SAISON 2027', W / 2, 170);
+    const img = await svgToImage(athleteCardSvg(a, S.settings.cardName || 'Athlète', { width: 420, fontFace: await badgeFontFace() }));
+    g.drawImage(img, (W - 420) / 2, 220, 420, Math.round(420 * 456 / 316));
+    const rows = [[`${Math.round(r.km)} km`, `${r.runs} sorties`], [`${r.renfos} renfos`, `${r.recs} records`], [`${r.medals.length} médailles`, `${r.trophies} trophées`]];
+    rows.forEach(([x, y], k) => {
+      const yy = 1000 + k * 210;
+      g.fillStyle = '#eef2f8'; g.font = '800 120px "Barlow Condensed", sans-serif'; g.fillText(x.toUpperCase(), W / 2, yy);
+      g.fillStyle = '#8b98ad'; g.font = '500 40px "DM Sans", sans-serif'; g.fillText(y, W / 2, yy + 60);
+    });
+    g.fillStyle = '#eef2f8'; g.font = '800 64px "Barlow Condensed", sans-serif'; g.fillText('HYBRID', W / 2, 1820);
+    await shareBlob(await new Promise(ok => c.toBlob(ok, 'image/png')), 'bilan-saison-2027.png', 'Ma saison 2027');
+  } catch (e) { if (e?.name !== 'AbortError') toast('Impossible de créer l’image'); }
 }
 
 // ───────── Débrief du coach ─────────
@@ -1292,7 +1428,7 @@ function viewPerfs() {
           <button type="button" data-action="perf-tab" data-tab="muscu" aria-pressed="${!course}" ${!course ? 'style="background:var(--lift);color:#1a0802"' : ''}>Renfo</button>
         </div>
       </header>
-      <section class="list bordered">${cardRow()}${trophyRow()}<a class="item" href="#/corps/bilan"><span class="coach-c" style="display:inline-flex">${I.body}</span><span class="grow"><span>Mon corps sur 4 semaines</span><span class="tiny muted">Les muscles que tu as le plus travaillés, en 3D</span></span>${I.next}</a></section>
+      <section class="list bordered">${cardRow()}${trophyRow()}<a class="item" href="#/bilan-saison" data-action="wrap-open"><span class="gold-c" style="display:inline-flex">${I.trophy}</span><span class="grow"><span>Bilan de saison 2027</span><span class="tiny muted">${today() > '2027-10-31' ? 'Ta saison en 7 écrans' : 'Aperçu, complet après Cholet'}</span></span>${I.next}</a><a class="item" href="#/corps/bilan"><span class="coach-c" style="display:inline-flex">${I.body}</span><span class="grow"><span>Mon corps sur 4 semaines</span><span class="tiny muted">Les muscles que tu as le plus travaillés, en 3D</span></span>${I.next}</a></section>
       ${body}
     </div>`;
 }
@@ -1701,7 +1837,7 @@ async function render() {
   S.runMap = assignRuns(sessionsWithMoves(S.moves), S.activities);
   S.trophies = evaluateTrophies(trophyCtx());
   const [route, arg, arg2] = location.hash.replace(/^#\/?/, '').split('/');
-  if ((route === '' || route === undefined) && checkNewTrophies()) return;
+  if ((route === '' || route === undefined) && (checkNewTrophies() || checkTierUp())) return;
   let html;
   let nav = null;
   switch (route) {
@@ -1717,6 +1853,8 @@ async function render() {
     case 'fin': html = viewFin(arg); break;
     case 'corps': html = arg === 'bilan' ? viewCorpsBilan(arg2) : viewCorps(arg); break;
     case 'carte': html = viewCarte(); break;
+    case 'palier': html = viewPalier(); break;
+    case 'bilan-saison': html = viewBilanSaison(); break;
     case 'fantome': html = viewFantome(arg, arg2); break;
     case 'course': html = viewJourCourse(arg); break;
     case 'trophees': html = viewTrophees(arg); nav = 'perfs'; break;
@@ -1842,6 +1980,10 @@ document.addEventListener('click', async (e) => {
     case 'medal-flip': el.classList.toggle('flipped'); break;
     case 'tilt-enable': enableTilt(); break;
     case 'card-share': shareCard(); break;
+    case 'wrap-open': S.wrapIdx = 0; break;
+    case 'wrap-next': S.wrapIdx = (S.wrapIdx ?? 0) + 1; render(); break;
+    case 'wrap-prev': S.wrapIdx = Math.max(0, (S.wrapIdx ?? 0) - 1); render(); break;
+    case 'wrap-share': shareRecap(); break;
     case 'ghost-replay': startGhost(); break;
     case 'warm-toggle': if (S.warm) { S.warm = null; clearInterval(startWarm.timer); } else startWarm(); render(); break;
 

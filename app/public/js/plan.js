@@ -1,7 +1,9 @@
 // Plans d'entraînement :
 // 1) « Défi de la colline » : 8 km le samedi 9 janvier 2027 (7 semaines, du 23 novembre 2026).
 // 2) Saison 2027 : 40 semaines du 25 janvier au 31 octobre 2027, objectif 10 km de Cholet (season2027.js).
-import { buildSeason, renfoExercises, SEASON_START, SEASON_WEEKS, SEASON_PHASES, seasonWeekInfo } from './season2027.js';
+import { buildSeason, renfoExercises, SEASON_START, SEASON_WEEKS, SEASON_PHASES, seasonWeekInfo, seasonPaces } from './season2027.js';
+import { buildOffseason, OFF_START, OFF_WEEKS, OFF_PHASES } from './offseason.js';
+// 3) Hors saison : 3 semaines de récupération en novembre 2027 (offseason.js).
 
 /** Courses et objectifs. countdown : affichée en compte à rebours sur l'écran Aujourd'hui. */
 export const RACES = [
@@ -29,6 +31,7 @@ export const PHASES = [
 export const PLANS = [
   { id: 'colline', name: 'Défi de la colline', start: PLAN_START, weeks: PLAN_WEEKS, phases: PHASES, raceId: 'defi' },
   { id: 'saison', name: 'Saison 2027', start: SEASON_START, weeks: SEASON_WEEKS, phases: SEASON_PHASES, raceId: 'cholet' },
+  { id: 'recup', name: 'Hors saison', start: OFF_START, weeks: OFF_WEEKS, phases: OFF_PHASES },
 ];
 
 export const PACES = {
@@ -170,7 +173,7 @@ export function mondayOf(key) {
 
 /** Toutes les séances (les deux plans), avec les allures de la saison calculées pour la VMA actuelle. */
 export function allSessions() {
-  if (!cache || cache.vma !== currentVma) cache = { vma: currentVma, list: [...COLLINE_SESSIONS, ...buildSeason(currentVma)] };
+  if (!cache || cache.vma !== currentVma) cache = { vma: currentVma, list: [...COLLINE_SESSIONS, ...buildSeason(currentVma), ...buildOffseason(seasonPaces(currentVma).ef)] };
   return cache.list;
 }
 /** Toutes les séances avec la VMA par défaut (pour les tests et le code qui lit la liste directement). */

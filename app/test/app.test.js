@@ -219,7 +219,7 @@ test('rattachement : jamais d’une semaine à l’autre, et une sortie ne compt
 
 // ───────── Saison 2027 ─────────
 
-const season = () => allSessions().filter(s => s.date >= '2027-01-25');
+const season = () => allSessions().filter(s => s.date >= '2027-01-25' && s.date <= '2027-10-31');
 const weekOf = (w) => season().filter(s => planInfo(s.date)?.week === w && planInfo(s.date).plan.id === 'saison');
 
 test('saison : 40 semaines du lundi 25 janvier au dimanche 31 octobre, 4 phases', () => {
@@ -229,7 +229,8 @@ test('saison : 40 semaines du lundi 25 janvier au dimanche 31 octobre, 4 phases'
   assert.equal(planInfo('2027-06-28').phase, 'Spécifique été'); // S23
   assert.equal(planInfo('2027-09-27').phase, 'Compétition'); // S36
   assert.equal(planInfo('2027-10-31').week, 40);
-  assert.equal(planInfo('2027-11-01'), null);
+  assert.equal(planInfo('2027-11-01').plan.id, 'recup'); // hors saison
+  assert.equal(planInfo('2027-11-22'), null);
   assert.equal(planInfo('2027-01-15'), null); // entre les deux plans
   assert.ok(planInfo('2027-02-15').deload && planInfo('2027-03-15').deload); // S4, S8
   const last = season()[season().length - 1];
