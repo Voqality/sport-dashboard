@@ -41,6 +41,12 @@ begin
   return private.store_backup('manuelle');
 end $$;
 
+-- Lecture seule, réservée à la clé secrète : utilisée par la sauvegarde externe (scripts/sauvegarde-externe.mjs).
+create function public.export_backup() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select private.build_backup() || jsonb_build_object('created_at', now())
+$$;
+
 /*
   Restaure un export. Ne supprime jamais rien.
   p_overwrite = false : ajoute seulement ce qui manque.
@@ -132,6 +138,8 @@ end $$;
 
 revoke execute on all functions in schema private from public;
 revoke execute on function public.create_backup, public.restore_backup from public, anon;
+revoke execute on function public.export_backup from public, anon, authenticated;
+grant execute on function public.export_backup to service_role;
 grant execute on function public.create_backup, public.restore_backup to authenticated;
 
 -- Sauvegarde automatique chaque nuit à 3 h 17 UTC (pg_cron, inclus dans l'offre gratuite)

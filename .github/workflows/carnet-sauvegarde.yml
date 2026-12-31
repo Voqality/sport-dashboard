@@ -1,0 +1,41 @@
+# Copie externe CHIFFRÉE de Mon Carnet de Cuisine, chaque nuit. Mode d'emploi : carnet-de-cuisine/docs/SAUVEGARDES.md
+# Tant que les trois secrets ne sont pas renseignés, ce robot ne fait rien.
+name: Carnet de cuisine - sauvegarde
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.CARNET_SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.CARNET_SUPABASE_SECRET_KEY }}
+      MOT_DE_PASSE: ${{ secrets.CARNET_MOT_DE_PASSE_SAUVEGARDE }}
+    steps:
+      - id: pret
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SECRET_KEY" ] && [ "${#MOT_DE_PASSE}" -ge 16 ]; then echo "ok=oui" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Sauvegarde non configurée : il faut les trois secrets, et un mot de passe d'au moins 16 caractères."; fi
+      - if: steps.pret.outputs.ok == 'oui'
+        uses: actions/checkout@v4
+      - if: steps.pret.outputs.ok == 'oui'
+        name: Copier puis chiffrer
+        run: |
+          set -euo pipefail
+          node carnet-de-cuisine/scripts/sauvegarde-externe.mjs "$RUNNER_TEMP/carnet"
+          command -v 7z >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq p7zip-full; }
+          # Dépôt public = fichiers téléchargeables par tous : contenu ET noms de fichiers sont chiffrés (AES-256).
+          cd "$RUNNER_TEMP/carnet" && 7z a -bso0 -mhe=on "-p$MOT_DE_PASSE" "$RUNNER_TEMP/carnet-de-cuisine.7z" .
+          7z t -bso0 "-p$MOT_DE_PASSE" "$RUNNER_TEMP/carnet-de-cuisine.7z"
+      - if: steps.pret.outputs.ok == 'oui'
+        uses: actions/upload-artifact@v4
+        with:
+          name: carnet-de-cuisine
+          path: ${{ runner.temp }}/carnet-de-cuisine.7z
+          retention-days: 60
+          compression-level: 0
+          if-no-files-found: error
