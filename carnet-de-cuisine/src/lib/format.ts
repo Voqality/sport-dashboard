@@ -21,3 +21,5 @@ export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n >= 2 ? many : one}`
 export const DIFFICULTY = { facile: 'Facile', moyen: 'Moyen', difficile: 'Difficile' } as const
 export const ROLE = { admin: 'Administrateur', contributor: 'Contributeur', reader: 'Lecteur' } as const
+/** Nom de fichier sans accent ni espace. */
+export const fileName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'recette'

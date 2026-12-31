@@ -126,11 +126,12 @@ export function parseRecipeText(text: string, categories: Category[] = []): Impo
     }
     if (HEAD_STEPS.test(line)) { zone = 'steps'; continue }
     if (/^temps total\b/i.test(line)) continue
-    const other = zone === 'debut' ? undefined : HEAD_OTHER.find(([re]) => { const m = re.exec(line); return m && (m[0].includes(':') || m[0].trim().length === line.length) })
+    const other: (typeof HEAD_OTHER)[number] | undefined = zone === 'debut' ? undefined : HEAD_OTHER.find(([re]) => { const m = re.exec(line); return m && (m[0].includes(':') || m[0].trim().length === line.length) })
     if (other) {
-      zone = other[1]
+      const target: 'tips' | 'variants' | 'storage' | 'equipment' = other[1]
+      zone = target
       const rest = line.replace(other[0], '')
-      if (rest) { if (zone === 'equipment') draft.equipment.push(...rest.split(/[,;]/)); else draft[zone] = rest }
+      if (rest) { if (target === 'equipment') draft.equipment.push(...rest.split(/[,;]/)); else draft[target] = rest }
       continue
     }
     if (zone === 'debut') {

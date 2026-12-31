@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --paper: #faf7f0; --card: #fffdf8; --sand: #efe8da; --line: #ddd4c2;
+  --ink: #2c302e; --muted: #676a61; --accent: #4b5f45; --on-accent: #fdfbf5; --sage: #879c7d; --sage-soft: #dbe3d2;
+  --danger: #a5402b; --warn: #8a5a12; --warn-bg: #f7ead0;
+}
+.dark {
+  --paper: #1b1e1c; --card: #242825; --sand: #2f3430; --line: #3e4540;
+  --ink: #f1ede3; --muted: #a9ac9f; --accent: #adc3a0; --on-accent: #1b231a; --sage: #879c7d; --sage-soft: #36422f;
+  --danger: #ef9a85; --warn: #efc67a; --warn-bg: #43361c;
+  color-scheme: dark;
+}
+@theme inline {
+  --color-paper: var(--paper); --color-card: var(--card); --color-sand: var(--sand); --color-line: var(--line);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-accent: var(--accent); --color-on-accent: var(--on-accent);
+  --color-sage: var(--sage); --color-sage-soft: var(--sage-soft); --color-danger: var(--danger); --color-warn: var(--warn); --color-warn-bg: var(--warn-bg);
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-display: 'Young Serif', Georgia, serif;
+}
+@layer base {
+  html { background: var(--paper); color: var(--ink); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  body { font-family: var(--font-sans); line-height: 1.5; overscroll-behavior-y: none; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 400; line-height: 1.15; text-wrap: balance; }
+  button, a, label, summary { touch-action: manipulation; }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* 16 px minimum : en dessous, l'iPhone zoome à chaque saisie */
+  input, select, textarea { font-size: 16px; }
+  dialog { color: inherit; }
+  dialog::backdrop { background: rgb(20 24 21 / 0.5); }
+  [hidden] { display: none !important; }
+}
+@utility field {
+  width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 0.85rem; padding: 0.65rem 0.85rem; min-height: 2.9rem;
+  &::placeholder { color: var(--muted); opacity: 0.75; }
+  &:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+}
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: rise 0.22s ease-out; }
+  dialog[open] { animation: rise 0.2s ease-out; }
+  .step-in { animation: step 0.22s ease-out; }
+  .ring-now { animation: ring 1s ease-in-out infinite; }
+  .card-photo { transition: transform 0.5s ease; }
+  @media (hover: hover) { .card:hover .card-photo { transform: scale(1.035); } }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes step { from { opacity: 0; transform: translateX(14px); } }
+@keyframes ring { 50% { opacity: 0.65; } }
+
+@media print {
+  .no-print { display: none !important; }
+  html, .dark { --paper: #fff; --card: #fff; --ink: #000; --muted: #444; --sand: #fff; --accent: #000; }
+  main { padding: 0 !important; margin: 0 !important; }
+  .print-plain { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  li { break-inside: avoid; }
+}
+
+/* Les icônes ne se tassent jamais quand la place manque. */
+button svg, a svg { flex-shrink: 0; }

@@ -30,7 +30,7 @@ export async function login(email: string): Promise<SupabaseClient> {
 }
 /** Invitation complète : l'administrateur invite, la personne ouvre le lien et choisit son mot de passe. */
 export async function member(a: SupabaseClient, role: string, name: string): Promise<{ c: SupabaseClient; id: string; email: string }> {
-  const email = `${name}-${crypto.randomUUID().slice(0, 8)}@test.local`.toLowerCase()
+  const email = `${name}-${crypto.randomUUID().slice(0, 8)}@test.local`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const { data, error } = await a.functions.invoke('admin-users', { body: { action: 'invite', email, role, display_name: name } })
   if (error) throw new Error(await error.context?.text?.() ?? error.message)
   const c = client()
