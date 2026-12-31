@@ -1,0 +1,24 @@
+# Configuration de la CLI Supabase (développement local et déploiement des fonctions)
+project_id = "carnet-de-cuisine"
+
+[db]
+major_version = 17
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/**"]
+enable_signup = false
+jwt_expiry = 3600
+minimum_password_length = 10
+
+[auth.email]
+enable_signup = true
+otp_expiry = 86400 # les liens d'invitation restent valables 24 h
+
+# Les fonctions vérifient elles-mêmes la session ET le rôle : le filtre de la plateforme
+# ne reconnaît pas les nouvelles clés « publishable », il doit donc rester désactivé.
+[functions.admin-users]
+verify_jwt = false
+
+[functions.import-url]
+verify_jwt = false
